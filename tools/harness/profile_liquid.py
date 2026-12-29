@@ -56,7 +56,7 @@ WAIT = 'wait for the television'
 
 def run(program, sym, first, updates, simulator):
     """Return the T-states and the visits of every address, by update."""
-    zx = Spectrum(program, sym['Start'], sym['Start'],
+    zx = Spectrum(program, sym['Image'], sym['Start'],
                   simulator)
     for _ in range(first + 1):
         zx.run_to(sym['Main_Loop'])

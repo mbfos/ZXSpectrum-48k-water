@@ -1,6 +1,7 @@
 """Load the finished tape as a real Spectrum would, then watch it.
 
-The ROM's own loader reads the tape, and the program runs on from there.
+The ROM's own loader reads the tape. The rest of memory is filled with
+junk, as it may hold anything, and the program unpacks itself and runs.
 Every screen must be what test_liquid.py recorded, and those already
 match the Python model. They cover two rounds, to check that the scene
 goes on properly.
@@ -9,6 +10,7 @@ import contextlib
 import faulthandler
 import io
 import os
+import random
 import sys
 import tempfile
 from pathlib import Path
@@ -35,7 +37,7 @@ def tape_seconds(tape):
     return total / CLOCK
 
 
-def load_tape(tape, program, origin, start):
+def load_tape(tape, program, sym, own):
     """Return a Spectrum that has just loaded the tape."""
     home = os.getcwd()
     with tempfile.TemporaryDirectory() as folder:
@@ -43,28 +45,35 @@ def load_tape(tape, program, origin, start):
         os.chdir(folder)                # it takes C: for a web address
         try:
             with contextlib.redirect_stdout(io.StringIO()):
-                tap2sna.main(['--start', str(start), 'tank.tap', 'tank.z80'])
+                tap2sna.main(['--start', str(own['Unpack']),
+                              'tank.tap', 'tank.z80'])
             state = Snapshot.get('tank.z80')
         finally:
             os.chdir(home)
-    zx = Spectrum(program, origin, start)
+    zx = Spectrum(program, sym['Image'], own['Unpack'])
     memory = list(zx.mem[:16384]) + list(state.ram(-1))
+    junk = random.Random(1)
+    for at in range(0x5B00, 0x10000):   # all but what the tape loaded
+        if not own['Packed'] <= at < own['Unpack_End']:
+            memory[at] = junk.randrange(256)
     zx.cpu = CCMIOSimulator(
         memory, {'PC': state.pc, 'SP': state.sp, 'I': state.i,
                  'R': state.r, 'IX': state.ix, 'IY': state.iy},
         {'iff': state.iff1, 'im': state.im, 'tstates': state.tstates})
     zx.mem, zx.reg = zx.cpu.memory, zx.cpu.registers
+    zx.unpacking = -zx.time
+    zx.unpacking += zx.run_to(sym['Start'])
     code = Path(program).read_bytes()
-    if bytes(zx.mem[origin:origin + len(code)]) != code:
-        sys.exit('FAIL: the tape did not load correctly')
+    if bytes(zx.mem[sym['Image']:sym['Image'] + len(code)]) != code:
+        sys.exit('FAIL: the program did not load or unpack correctly')
     return zx
 
 
 def main():
-    """test_tape.py tape program.bin symbols frames"""
+    """test_tape.py tape program.bin symbols frames tape_symbols"""
     tape = Path(sys.argv[1])
     sym = read_symbols(sys.argv[3])
-    zx = load_tape(tape, sys.argv[2], sym['Start'], sym['Start'])
+    zx = load_tape(tape, sys.argv[2], sym, read_symbols(sys.argv[5]))
     begin = zx.time
     film = Path(sys.argv[4]).read_bytes()
     count = len(film) // RECORD
@@ -73,7 +82,8 @@ def main():
         zx.run_to(sym['Main_Loop'])
         if zx.screen() != film[n * RECORD:(n + 1) * RECORD]:
             sys.exit(f'FAIL tape: update {n} is different')
-    print(f'PASS tape: loads in {tape_seconds(tape):.0f} s, and '
+    print(f'PASS tape: loads in {tape_seconds(tape):.0f} s, unpacks in '
+          f'{zx.unpacking / CLOCK:.2f} s, and '
           f'{count} updates look right '
           f'({(zx.time - begin) / FRAME / 50:.0f} s)')
 

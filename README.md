@@ -35,7 +35,7 @@ first error, warning or failed test.
 
 | Output | What it is |
 |---|---|
-| `builds/water-tank.tap` | The program. 125 s to load at normal tape speed |
+| `builds/water-tank.tap` | The program, packed. 66 s to load at normal tape speed |
 | `builds/water-tank.gif`, `.png` | One round at its measured speed; a sheet of 16 |
 
 It needs these tools, at the paths set at the top of `build.ps1`:
@@ -141,11 +141,11 @@ tip.
 | 5C00-6FFF | Picture of the glass, a page per column; slow | 5,120 |
 | 7000-7FA4 | Tipped glass: lines used in each column, settings, places; slow | 4,005 |
 | 7FA5-7FFF | Free but slow | 91 |
-| 8000-8460 | Code: main loop, balls | 1,121 |
-| 8461-8490 | Where the balls come in, and how fast | 48 |
-| 8491-882A | Code that draws a ball, for 8 positions in a byte | 922 |
-| 882B-94E4 | Code: the glass, the copy to the screen | 3,258 |
-| 94E5-94FF | Free once running; the tape loads data at 94E5-D20A | 27 |
+| 8000-842A | Code: main loop, balls | 1,067 |
+| 842B-845A | Where the balls come in, and how fast | 48 |
+| 845B-87F4 | Code that draws a ball, for 8 positions in a byte | 922 |
+| 87F5-94E4 | Code: the glass, the copy to the screen | 3,312 |
+| 94E5-94FF | Free | 27 |
 | 9500-9BFF | Spare columns to the left of the buffer, never shown | 1,792 |
 | 9C00-BBFF | Picture buffer, a page per column | 8,192 |
 | BC00-BFFF | Sines and cosines, for this angle and the next | 1,024 |
@@ -164,6 +164,14 @@ tip.
 | FB00-FDEF | Free, but for the stack at the top | 752 |
 | FDFD-FF00 | Interrupt jump and table | 260 |
 
+## Loading
+
+The program fills 5C00-E060, 33,889 bytes with the gaps. `tools/tape/pack.py` packs it
+into 8,082, by replacing bytes that repeat earlier ones; its format borrows ideas from
+ZX0 by Einar Saukas. Tables that change evenly are packed as differences, and the pushes
+down are made from the pushes along. `src/unpack.asm` adds 164 bytes that unpack it over
+itself, in 0.69 s. Both load as one block at C0DA.
+
 ## How it is tested
 
 `tools/liquid/liquid_model.py` defines the right answer, in the same integer
@@ -178,8 +186,9 @@ arithmetic as the Z80.
   shoves while the glass tips. The tipping glass itself pulls with 107 at most. The Z80
   must match the model, and no ball may leave the glass, stay in the same place as
   another or make a total overflow.
-- **Tape:** the Spectrum's ROM loads the tape in the emulator, and two rounds play.
-  Every screen must be the one from the first test.
+- **Tape:** the Spectrum's ROM loads the tape in the emulator, all other memory is filled
+  with junk, and it must unpack to the same bytes. Two rounds then play, and every
+  screen must be the one from the first test.
 
 | Shoves up to | Largest push total (limit 127) | Density (limit 255) | Two balls in one place | Late |
 |---|---|---|---|---|
@@ -233,6 +242,7 @@ memory.
   `baseline/fast_before_after.gif` shows both.
 - **Bounce:** the balls hop off the glass and drag less on each other. They used to stop
   dead. `baseline/bounce_before_after.gif` shows both.
+- **Faster loading:** the tape is packed, and takes 66 s, not 125. The scene is the same.
 
 ## Files
 
@@ -242,10 +252,12 @@ memory.
 | `src/liquid.asm` | The balls |
 | `src/glass.asm` | The tumbler, turning the balls with it, and the copy to the screen |
 | `src/interrupt.asm` | Counts television frames |
+| `src/unpack.asm` | Unpacks the program after loading |
 | `src/gen/` | Generated tables; rebuilt every time |
 | `tools/liquid/liquid_model.py` | Reference model, and all settings |
 | `tools/liquid/make_liquid_tables.py` | Writes the tables |
 | `tools/liquid/make_glass_data.py` | Writes the data that draw the tumbler |
+| `tools/tape/pack.py` | Packs the program for the tape |
 | `tools/harness/` | Emulator, tests, profile and pictures |
 | `baseline/` | Pictures of the baseline and of each stage |
 

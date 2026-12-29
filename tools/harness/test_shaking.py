@@ -28,7 +28,7 @@ def main():
     sym = read_symbols(sys.argv[2])
     updates, hardest, seed = map(int, sys.argv[3:6])
     rng = random.Random(seed)
-    zx = Spectrum(sys.argv[1], sym['Start'], sym['Start'])
+    zx = Spectrum(sys.argv[1], sym['Image'], sym['Start'])
     zx.run_to(sym['Main_Loop'])
     glass = glass_data(zx, sym)
     liquid, work, together, longest = lm.Liquid(), [], {}, 0

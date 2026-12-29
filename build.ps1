@@ -42,24 +42,36 @@ Invoke-Step 'Tables' $python @('tools/liquid/make_liquid_tables.py', 'src/gen')
 
 # The assembler reports to stderr and does not fail on a warning, so read
 # its last line. cmd joins the two outputs; PowerShell 5 would stop on them
-Write-Host '== Assemble'
-$report = cmd /c ("`"$speccy\sjasm\sjasmplus.exe`" --nologo --msg=all " +
-    '--color=off --inc=src/gen --lst=builds/water-tank.lst ' +
-    '--sym=builds/water-tank.sym main.asm 2>&1')
-$failed = $LASTEXITCODE -ne 0
-$report | Where-Object { $_ -match 'error:|warning|^Errors:' } | Write-Host
-if ($failed -or -not ($report -match '^Errors: 0, warnings: 0,')) {
-    throw 'Assemble failed'
+function Invoke-Assembler($source, $name) {
+    Write-Host "== Assemble $source"
+    $report = cmd /c ("`"$speccy\sjasm\sjasmplus.exe`" --nologo --msg=all " +
+        "--color=off --inc=src/gen --lst=builds/$name.lst " +
+        "--sym=builds/$name.sym $source 2>&1")
+    $failed = $LASTEXITCODE -ne 0
+    $report | Where-Object { $_ -match 'error:|warning|^Errors:' } | Write-Host
+    if ($failed -or -not ($report -match '^Errors: 0, warnings: 0,')) {
+        throw "Assemble $source failed"
+    }
 }
+
+# Pack the program, and add the code that unpacks it: that goes on the tape
+Invoke-Assembler 'main.asm' 'water-tank'
+Invoke-Step 'Pack' $python @('tools/tape/pack.py', 'builds/water-tank.bin',
+    'builds/water-tank.sym', 'builds/packed.bin', 'src/gen/tape_set.inc')
+Invoke-Assembler 'src/unpack.asm' 'water-tank_tape'
+$at = @{}
+Select-String '^(Packed|Unpack): EQU 0x(\w+)' builds/water-tank_tape.sym |
+    ForEach-Object { $at[$_.Matches[0].Groups[1].Value] =
+        [Convert]::ToInt32($_.Matches[0].Groups[2].Value, 16) }
 
 # The test of the scene comes first: the later steps use its screens
 Invoke-Step 'Compare with the Python model' $python @(
     'tools/harness/test_liquid.py', 'builds/water-tank.bin',
     'builds/water-tank.sym', "$updates", 'builds/water-tank_frames.bin',
     'builds/water-tank_times.json')
-Invoke-Step 'Tape' '.\bin2tap.exe' @('-a', '32768', '-r', '32768', '-c', '24575',
-    '-b', '-n', 'water-tank', '-o', 'builds/water-tank.tap',
-    'builds/water-tank.bin')
+Invoke-Step 'Tape' '.\bin2tap.exe' @('-a', "$($at.Packed)",
+    '-r', "$($at.Unpack)", '-c', "$($at.Packed - 1)", '-b', '-n', 'water-tank',
+    '-o', 'builds/water-tank.tap', 'builds/water-tank_tape.bin')
 Write-Host '== Shake the balls, load the tape and watch it, make the pictures'
 $program = 'builds/water-tank.bin', 'builds/water-tank.sym'
 $jobs = @()
@@ -71,7 +83,8 @@ foreach ($shove in 60, 120, 250) {      # the tipping glass pulls with 107
 }
 $files += 'tape'
 $jobs += Start-Step 'tape' $python (@('tools/harness/test_tape.py',
-    'builds/water-tank.tap') + $program + 'builds/water-tank_frames.bin')
+    'builds/water-tank.tap') + $program + 'builds/water-tank_frames.bin' +
+    'builds/water-tank_tape.sym')
 $files += 'pictures'
 $jobs += Start-Step 'pictures' $imagePython @('tools/harness/images.py',
     'builds/water-tank_frames.bin', 'builds/water-tank.png', '10', '20', '16',

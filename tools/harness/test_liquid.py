@@ -90,7 +90,7 @@ def main():
     """test_liquid.py program.bin symbols updates [frames times.json]"""
     sym = read_symbols(sys.argv[2])
     updates = int(sys.argv[3])
-    zx = Spectrum(sys.argv[1], sym['Start'], sym['Start'])
+    zx = Spectrum(sys.argv[1], sym['Image'], sym['Start'])
     zx.run_to(sym['Main_Loop'])
     check_tables(zx, sym)
     glass = glass_data(zx, sym)

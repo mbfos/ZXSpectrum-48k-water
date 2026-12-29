@@ -14,8 +14,7 @@
 BELOW_LINE      EQU     BELOW_RIM + HIDDEN      ; under the rim's front
 FLOOR_LINE      EQU     WATER_END - 8 + HIDDEN  ; from here down, always drawn
 
-; Ready-made tables, page aligned, then the lines of the tipped glass. The
-; tape has them straight after the program, and Start moves them here
+; Ready-made tables, page aligned, then the lines of the tipped glass
 Pages           EQU     0xC000
 Push_X          EQU     Pages           ; 8 pressures, one page each
 Push_Y          EQU     Pages + 0x800
@@ -27,11 +26,14 @@ Floor_Limit     EQU     Pages + 0x1400  ; place across -> how far down
 Glass_High      EQU     Pages + 0x1500  ; the lines
 PAGES_SIZE      EQU     0x1500
 
-; Work space, not on the tape. The picture of the glass has a page for each
-; column. It is in memory that is slow while the TV draws
-Art             EQU     0x5C00
+; The picture of the glass has a page for each column. It is in memory that
+; is slow while the TV draws. The program begins here
+Image           EQU     0x5C00
+Art             EQU     Image
 Spans           EQU     0x7000          ; columns and settings of the tipped glass;
                                         ; slow too
+
+; Work space
 Buffer          EQU     0x9C00          ; a page for each screen column; before
                                         ; it, GUARD_COLUMNS that never show
 Turn_Pages      EQU     0xBC00          ; sines and cosines, for two poses
@@ -65,35 +67,14 @@ Int_Jump        EQU     0xFDFD
 Int_Table       EQU     0xFE00
 
 ;================================================================
-; Start - put the tables in place and start the interrupts
+; Start - src/unpack.asm has put all of it in place
 ;================================================================
+        ORG     Image                   ; nothing between the parts
+        DS      High_End - Image, 0
         ORG     0x8000
 Start:
         DI
         LD      SP, Stack_Top
-        LD      HL, Art                 ; nothing around the picture
-        LD      DE, Art + 1
-        LD      BC, ART_COLUMNS * 256 - 1
-        LD      (HL), 0
-        LDIR
-        LD      HL, Loaded_Art          ; first, as the rest will cover it
-        LD      DE, Art + ART_LINE
-        LD      A, ART_COLUMNS
-.column
-        LD      BC, ART_LINES
-        LDIR
-        LD      E, ART_LINE
-        INC     D
-        DEC     A
-        JR      NZ, .column
-        LD      HL, Loaded_Spans
-        LD      DE, Spans
-        LD      BC, Spans_End - Spans
-        LDIR
-        LD      HL, Loaded_Pages
-        LD      DE, Pages
-        LD      BC, High_End - Pages
-        LDIR
         CALL    Install_Interrupt
 
 ;================================================================
@@ -170,23 +151,27 @@ Phase_Lengths:
         INCLUDE "src/liquid.asm"
         INCLUDE "src/glass.asm"
 Code_End:
-Loaded_Pages:
+
+        ORG     Pages
         INCBIN  "liquid_pages.bin"
-        ASSERT  $ - Loaded_Pages == PAGES_SIZE
-        DISP    Glass_High
+        ASSERT  $ == Glass_High
         INCLUDE "glass_strokes.inc"
 High_End:
-        ENT
-Loaded_Spans:
-        DISP    Spans
+
+        ORG     Spans
         INCLUDE "glass_spans.inc"
         INCLUDE "glass_poses.inc"
 Spans_End:
-        ENT
-Loaded_Art:
-        INCBIN  "glass_art.bin"
-Tape_End:
-        ASSERT  Code_End <= Buffer - GUARD_COLUMNS * 256 && Loaded_Spans <= Pages
+
+column  DEFL    0
+        REPT    ART_COLUMNS
+        ORG     Art + column * 256 + ART_LINE
+        INCBIN  "glass_art.bin", column * ART_LINES, ART_LINES
+column  DEFL    column + 1
+        ENDR
+
+        ASSERT  Code_End <= Buffer - GUARD_COLUMNS * 256
+        ASSERT  Art + ART_COLUMNS * 256 <= Spans
         ASSERT  Buffer + 32 * 256 <= Turn_Pages && Turn_Pages + 0x400 <= Pages
         ASSERT  Spans_End <= Start
         ASSERT  High_End <= Tops
@@ -207,4 +192,4 @@ Strokes_Now:    DS      2               ; the lines of the pose
 Spans_Now:      DS      2               ; and the lines they use, by column
         ASSERT  $ <= Tops_Were + HIGH Buffer    ; Tops_Were uses the page
                                                 ; numbers of the buffer
-        SAVEBIN "builds/water-tank.bin", Start, Tape_End - Start
+        SAVEBIN "builds/water-tank.bin", Image, High_End - Image
