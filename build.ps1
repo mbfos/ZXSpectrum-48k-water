@@ -102,6 +102,7 @@ $jobs += Start-Step 'pictures' $imagePython @('tools/harness/images.py',
     'builds/water-tank_frames.bin', 'builds/water-tank.png', '10', '20', '16',
     'builds/water-tank.gif', 'builds/water-tank_times.json', "$first", "$round")
 Wait-Steps $jobs $files
+Copy-Item builds/water-tank.tap water-tank.tap   # the one kept in git
 Write-Host 'Built builds/water-tank.tap and builds/water-tank.gif'
 if ($Run) {
     & "$speccy\Speccy.exe" -48 -fasttap "$PSScriptRoot\builds\water-tank.tap"

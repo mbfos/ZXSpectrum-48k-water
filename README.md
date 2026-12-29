@@ -22,6 +22,11 @@ into one flat body of cyan water, at 9.3 frames a second.
 
 **Tested in emulation only.** Nothing here has been run on a real Spectrum.
 
+## Run it
+
+Open `water-tank.tap` in any emulator set to a 48K Spectrum. It loads and starts by
+itself.
+
 ## Build and run
 
 ```powershell
@@ -38,12 +43,14 @@ first error, warning or failed test.
 | `builds/water-tank.tap` | The program, packed. 79 s to load at normal tape speed |
 | `builds/water-tank.gif`, `.png` | One round at its measured speed; a sheet of 16 |
 
-It needs these tools, at the paths set at the top of `build.ps1`:
+The build is set up for the author's PC. It needs these tools, at the paths set in
+`build.ps1` (and, for Speccy, in `.vscode/tasks.json`):
 
 - sjasmplus 1.21.0
 - Python 3.12 with SkoolKit 9.6
 - a Python with Pillow (3.14 here)
-- `bin2tap.exe`, which is in this folder
+- `bin2tap.exe`, in this folder. It is someone else's program, so it is not in the
+  repository: you need your own copy
 - Speccy, only for `-Run`
 
 ## How it works
@@ -273,6 +280,7 @@ memory.
 
 | Path | What it holds |
 |---|---|
+| `water-tank.tap` | The finished tape; the build replaces it once every test has passed |
 | `main.asm` | Memory map, main loop, variables |
 | `src/liquid.asm` | The balls |
 | `src/glass.asm` | The tumbler, turning the balls with it, and the copy to the screen |

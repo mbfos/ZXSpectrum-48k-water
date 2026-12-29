@@ -3,3 +3,4 @@ src/gen/
 __pycache__/
 *.lst
 *.sym
+bin2tap.exe
