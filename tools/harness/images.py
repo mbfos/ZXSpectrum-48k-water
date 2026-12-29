@@ -53,9 +53,9 @@ def durations(costs):
 
 
 def main():
-    """images.py frames.bin sheet.png first step count [movie.gif times n]
+    """images.py frames.bin sheet.png first step count [movie.gif times from n]
 
-    n is how many frames the movie has.
+    The movie has n frames, starting with frame from.
     """
     with open(sys.argv[1], 'rb') as file:
         raw = file.read()
@@ -72,10 +72,12 @@ def main():
     if len(sys.argv) > 6:
         with open(sys.argv[7], encoding='ascii') as file:
             costs = json.load(file)
+        start = int(sys.argv[8])
+        end = start + int(sys.argv[9])
         movie = [decode(f).resize((2 * width, 2 * height), Image.NEAREST)
-                 .quantize(16) for f in frames[:int(sys.argv[8])]]
+                 .quantize(16) for f in frames[start:end]]
         movie[0].save(sys.argv[6], save_all=True, append_images=movie[1:],
-                      duration=durations(costs[:len(movie)]), loop=0)
+                      duration=durations(costs[start:end]), loop=0)
 
 
 if __name__ == '__main__':

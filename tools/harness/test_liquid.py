@@ -108,8 +108,7 @@ def main():
         screen = zx.screen()
         compare('screen', screen[:-1], lm.draw(liquid), update)
         frames += screen
-        if (liquid.time <= lm.RISE_AT and
-                any(zx.mem[sym['Buffer']:sym['Buffer'] + 32 * 256])):
+        if any(zx.mem[sym['Buffer']:sym['Buffer'] + 32 * 256]):
             sys.exit(f'FAIL update {update}: buffer was not cleared')
     compare('glass data', glass_data(zx, sym), glass, updates)
     print(f'PASS {updates} updates: every drop and the picture identical')

@@ -9,8 +9,9 @@ Set-Location $PSScriptRoot
 $python = "$env:LOCALAPPDATA\Programs\Python\Python312\python.exe"  # SkoolKit
 $imagePython = 'C:\Python314\python.exe'                            # Pillow
 $speccy = 'C:\Users\Jeff\Desktop\Coding-Projects\Speccy'
-$round = 324                            # updates in a round: END_AT
-$updates = 2 * $round
+$first = 82                             # updates until the first glass is up
+$round = 280                            # updates in a round after that
+$updates = $first + 2 * $round
 
 function Invoke-Step($name, $program, $arguments) {
     Write-Host "== $name"
@@ -74,7 +75,7 @@ $jobs += Start-Step 'tape' $python (@('tools/harness/test_tape.py',
 $files += 'pictures'
 $jobs += Start-Step 'pictures' $imagePython @('tools/harness/images.py',
     'builds/water-tank_frames.bin', 'builds/water-tank.png', '10', '20', '16',
-    'builds/water-tank.gif', 'builds/water-tank_times.json', "$round")
+    'builds/water-tank.gif', 'builds/water-tank_times.json', "$first", "$round")
 Wait-Steps $jobs $files
 Write-Host 'Built builds/water-tank.tap and builds/water-tank.gif'
 if ($Run) {

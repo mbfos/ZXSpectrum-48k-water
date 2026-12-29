@@ -46,8 +46,8 @@ TOP_SPEED, TOP_FALL = 3, 5              # pixels per update, along and down
 
 # The scene, in updates, goes round for ever. The balls are poured in from
 # the left, one every POUR_GAP updates, and settle. The glass then tips and
-# rises off the top of the screen with them, and an empty one comes up from
-# below. It starts there the first time.
+# rises off the top of the screen with them. An empty one follows it up from
+# below, and is part of the way when the first has gone.
 POUR_GAP = 4
 POUR_X = [79 + n * 7 % 3 for n in range(COUNT)]             # not too regular
 POUR_VX = [385 + n * 11 % 31 for n in range(COUNT)]         # 1/256 pixel
@@ -57,8 +57,12 @@ HOLD = 4                                # updates in each pose
 DRIFT = 1.5                             # pixels to the left for each pose
 TIP_AT = POUR_GAP * COUNT + 50
 RIM_PARTS = 12                          # lines that make the tipped rim
-RISE_AT = TIP_AT + POSES * HOLD
-RISE_FROM, RISE_BY = 184, 70            # lines below its place; updates
+TIP_BY = POSES * HOLD - 3                # the last update shows no more of it
+RISE_AT = TIP_AT + TIP_BY
+RISE_WITH = 46                          # update of the tip when one follows
+RISE_FROM, RISE_FRAMES = 184, 163       # lines below its place; TV frames
+RISE_SEEN = (3 * (TIP_BY - RISE_WITH) + 1) // 2     # updates done by then
+RISE_BY = (RISE_FRAMES + 1) // 2        # the first glass takes all of these
 END_AT = RISE_AT + RISE_BY
 # While it tips, updates are slower, so the balls fall faster. What pulls
 # them turns further than the glass, or else they hardly slide.
@@ -177,11 +181,18 @@ _PULL = [math.radians(min(90, n * TURN * LEAD)) for n in range(POSES)]
 PULL_ALONG = [_round(TIP_GRAVITY * math.sin(a)) for a in _PULL]
 PULL_DOWN = [_round(TIP_GRAVITY * math.cos(a)) for a in _PULL]
 # How far the glass has risen, by update while it tips; and how far below
-# its place the next one still is. Even, as the Z80 copies two lines at once
+# its place the next one still is, by TV frame. That one slows down
 _ALL = POSES * HOLD
-LIFTED = [_round(205 * (n / _ALL) ** 2.1) for n in range(1, _ALL + 1)]
-BELOW = [2 * _round(RISE_FROM / 4 * (1 + math.cos(math.pi * n / RISE_BY)))
-         for n in range(1, RISE_BY + 1)]
+LIFTED = [_round(205 * (n / _ALL) ** 2.1) for n in range(1, TIP_BY + 1)]
+
+
+def _below(frame):
+    """Return how far below its place a glass is that comes up."""
+    return _round(RISE_FROM * (1 - frame / RISE_FRAMES) ** 1.6)
+
+
+BELOW = [_below(2 * n + 1) for n in range(RISE_BY)]
+BELOW_TIP = [_below(3 * n + 1) for n in range(TIP_BY - RISE_WITH)]
 
 
 def _outline():
@@ -289,7 +300,7 @@ class Liquid:
 
     def __init__(self):
         self.drops = []
-        self.time = RISE_AT
+        self.time = RISE_AT             # the first glass comes up alone
         self.most_push = self.most_density = 0  # the worst so far
 
     def sort(self):
@@ -333,13 +344,14 @@ class Liquid:
         """One update. A test can shove the balls along itself."""
         if self.time == END_AT:
             self.time = 0
+            self.drops = []
+        if self.time == RISE_AT and self.drops:     # not the first glass:
+            self.time += RISE_SEEN      # it is on its way already
         number, wait = divmod(self.time, POUR_GAP)
         if number < COUNT and not wait:
             self.drops.append(poured(number))
-        if self.time == RISE_AT:        # out of sight: use them again
-            self.drops = []
         self.time += 1
-        if not self.drops:
+        if self.time > RISE_AT:         # out of sight, until used again
             return
         self.sort()
         px, py, density = self.forces()
@@ -396,19 +408,23 @@ def draw(liquid):
     """Return the display file and colours for one frame."""
     done = liquid.time - 1
     if TIP_AT <= done < RISE_AT:
-        lines = [0] * 192
+        lines, end = [0] * 192, 192
         tipped = done - TIP_AT
+        if tipped >= RISE_WITH:         # the next glass, further down
+            below = BELOW_TIP[tipped - RISE_WITH]
+            lines, end = glass_lines(below), below & ~7
         for stroke in STROKES[tipped // HOLD]:
             for x, line in stroke_pixels(stroke, LIFTED[tipped]):
-                assert 0 <= x < 256 and line < 192 + HIDDEN
+                assert 0 <= x < 256 and line < end + HIDDEN
                 if line >= HIDDEN:
                     lines[line - HIDDEN] |= 1 << 255 - x
     else:
         lines = glass_lines(BELOW[done - RISE_AT] if done >= RISE_AT else 0)
-    for x, y in places(liquid):         # where balls overlap, both show
+        end = 192
+    for x, y in places(liquid) if done < RISE_AT else []:         # where balls overlap, both show
         if y < 0:                       # out of the buffer
             continue
-        assert 0 <= x <= 256 - SIZE and y <= 192 + HIDDEN - SIZE
+        assert 0 <= x <= 256 - SIZE and y <= end + HIDDEN - SIZE
         for line, row in enumerate(BALL, y - HIDDEN):
             if line >= 0:
                 bits = int(row.replace('.', '0').replace('#', '1'), 2)

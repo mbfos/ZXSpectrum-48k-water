@@ -25,7 +25,7 @@ Liquid_Draw:
         LD      A, (Phase)
         DEC     A
         JP      Z, Tip_Draw
-        RET     P                       ; coming up: it is in the buffer
+        RET     P                       ; coming up: there is a picture
 
 ; Balls in an upright glass
         LD      A, (Count)
@@ -725,17 +725,23 @@ Tip_Next:
         INC     C
         BIT     5, C
         JP      Z, Tip_Column
-        RET
+        LD      A, (Step)
+        SUB     RISE_WITH               ; does the next glass follow?
+        RET     C
+        LD      HL, Belows_Tip
+        JR      Show_Below
 
 ;----------------------------------------------------------------
-; The next glass comes up. Its picture stays in the buffer. It is copied
-; from further down each time, always from the row where it starts
+; The next glass comes up. Its picture is copied from further down each
+; time, always from the row where it starts. Above it in memory all is zero.
+; It is below the glass that leaves, so it can be copied after that one
 ;----------------------------------------------------------------
 Show_Rise:
         LD      A, (Step)
-        LD      L, A
-        LD      H, 0
-        LD      BC, Belows
+        LD      HL, Belows
+Show_Below:                             ; HL = list, A = place in it
+        LD      C, A
+        LD      B, 0
         ADD     HL, BC
         LD      B, (HL)                 ; B = lines below its place
         LD      A, B
@@ -760,7 +766,7 @@ Show_Rise:
 Rise_Column:
         LD      DE, 0
         LD      A, C
-        ADD     A, HIGH Buffer
+        ADD     A, HIGH Art - ART_FIRST
         LD      H, A
 Rise_Line:
         LD      L, 0
@@ -769,10 +775,6 @@ Rise_Row:
         LD      A, 0
         JP      Enter_Rows
 Rise_Done:
-        LD      A, (Step)
-        CP      RISE_BY - 1
-        JP      Z, Clear_Lines          ; in place: clear it. DE is 0
-Rise_Next:
         LD      SP, (Show_Stack + 1)
         INC     C
         LD      A, C
@@ -781,15 +783,28 @@ Rise_Next:
         RET
 
 ;================================================================
-; Phase_Start - get ready to pour, to tip or to come up
+; Phase_Start - get ready to pour or to tip
 ;================================================================
 Phase_Start:
         LD      A, (Phase)
         DEC     A
         JR      Z, Start_Tip
-        JP      P, Start_Rise
 
 ; Pour into an upright glass. It is on the screen, and the buffer is clear
+        LD      HL, Drops               ; take the old balls away
+        LD      C, 14
+.page
+        XOR     A
+        LD      L, A
+        LD      B, COUNT + 1
+.byte
+        LD      (HL), A
+        INC     L
+        DJNZ    .byte
+        INC     H
+        DEC     C
+        JR      NZ, .page
+        LD      (Count), A
         LD      HL, Tops + HIGH Buffer
         LD      DE, Tops_Were + HIGH Buffer
         LD      A, FLOOR_LINE           ; the floor is always drawn
@@ -850,46 +865,13 @@ Start_Tip:
         LD      (Ceiling + 1), A
         RET
 
-Start_Rise:
-        LD      HL, Drops               ; take the balls away
-        LD      C, 14
-.page
-        XOR     A
-        LD      L, A
-        LD      B, COUNT + 1
-.byte
-        LD      (HL), A
-        INC     L
-        DJNZ    .byte
-        INC     H
-        DEC     C
-        JR      NZ, .page
-        LD      (Count), A
-        LD      HL, Art + ART_LINE      ; and put the glass in the buffer
-        LD      DE, Buffer + ART_FIRST * 256 + ART_LINE
-        LD      A, ART_COLUMNS
-.column
-        LD      BC, ART_LINES
-        LDIR
-        LD      L, ART_LINE
-        LD      E, L
-        INC     H
-        INC     D
-        DEC     A
-        JR      NZ, .column
-        LD      HL, Rise_Next
-        LD      (Clear_Exit + 1), HL
-        LD      A, 2
-        LD      (Pace), A
-        RET
-
         ALIGN   256
 Clear_Lines:                            ; entered at a word
         REPT    CLEAR_WORDS
         PUSH    DE
         ENDR
 Clear_Exit:
-        JP      Rise_Next
+        JP      Show_Next
 Copy_List:                              ; code for each row of the buffer
         DW      Show_Hidden, Show_Hidden + 4
 row     DEFL    0

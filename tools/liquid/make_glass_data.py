@@ -79,8 +79,9 @@ def tables():
         listing.append(data_bytes((
             min(255, lm.UP[pose] + lifted),
             lifted - lm.LIFTED[pose * lm.HOLD])))
-    listing += ['Belows:'] + [data_bytes(lm.BELOW[at:at + 14])
-                              for at in range(0, lm.RISE_BY, 14)]
+    for name, below in ('Belows', lm.BELOW), ('Belows_Tip', lm.BELOW_TIP):
+        listing += [f'{name}:'] + [data_bytes(below[at:at + 14])
+                                   for at in range(0, len(below), 14)]
     listing.append('Turns:                  ; sine and cosine, times 256')
     for sine, cosine in zip(lm.SINES, lm.COSINES):
         listing.append(f'        DW      {sine}, {cosine}')

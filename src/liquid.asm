@@ -77,13 +77,15 @@ Make_Times:
 ; Liquid_Tick - one physics update
 ;================================================================
 Liquid_Tick:
+        LD      A, (Phase)
+        CP      2
+        JR      Z, .rise
         LD      A, (Step)
         OR      A
         CALL    Z, Phase_Start
         LD      A, (Phase)
         DEC     A
         JR      Z, .tip
-        RET     P                       ; a glass comes up: no balls
         CALL    Add_Ball
         LD      A, (Step)
         SUB     TIP_AT - HOLD           ; it will tip soon
@@ -98,6 +100,9 @@ Liquid_Tick:
         CALL    Sort_Drops
         CALL    Push_Drops
         JP      Move_Drops
+.rise                                   ; a glass comes up: no balls
+        LD      (Pace), A               ; A = 2
+        RET
 
 ;----------------------------------------------------------------
 ; Add_Ball - pour in a ball every POUR_GAP updates, until all are there

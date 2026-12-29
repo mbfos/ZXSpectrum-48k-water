@@ -66,6 +66,11 @@ Int_Table       EQU     0xFE00
 Start:
         DI
         LD      SP, Stack_Top
+        LD      HL, Art                 ; nothing around the picture
+        LD      DE, Art + 1
+        LD      BC, ART_COLUMNS * 256 - 1
+        LD      (HL), 0
+        LDIR
         LD      HL, Loaded_Art          ; first, as the rest will cover it
         LD      DE, Art + ART_LINE
         LD      A, ART_COLUMNS
@@ -108,8 +113,8 @@ Start:
 
 ;================================================================
 ; Main loop - for ever. The phases are: 0, the balls are poured in and
-; settle; 1, the glass tips and rises off the screen; 2, the next one
-; comes up. An update takes two television frames, or three while the
+; settle; 1, the glass tips and rises off the screen, and the next one
+; follows; 2, that one gets to its place. An update takes two television frames, or three while the
 ; glass tips. The picture is shown at the start of a frame
 ;================================================================
 Main_Loop:
@@ -143,15 +148,17 @@ Show_Now:
         LD      H, 0
         INC     L
         LD      A, L
-        CP      3
-        JR      NZ, .same_phase
-        LD      L, H
+        CP      2
+        JR      C, .same_phase
+        LD      H, RISE_SEEN            ; that glass is on its way already
+        JR      Z, .same_phase
+        LD      HL, 0
 .same_phase
         LD      (Phase), HL
         JR      Main_Loop
 
 Phase_Lengths:
-        DB      TIP_AT, POSES * HOLD, RISE_BY
+        DB      TIP_AT, TIP_BY, RISE_BY
         ASSERT  HIGH Phase_Lengths == HIGH $
 
         INCLUDE "src/interrupt.asm"
