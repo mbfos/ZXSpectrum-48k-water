@@ -10,7 +10,7 @@ $python = "$env:LOCALAPPDATA\Programs\Python\Python312\python.exe"  # SkoolKit
 $imagePython = 'C:\Python314\python.exe'                            # Pillow
 $speccy = 'C:\Users\Jeff\Desktop\Coding-Projects\Speccy'
 $first = 82                             # updates until the first glass is up
-$round = 297                            # updates in a round after that
+$round = 278                            # updates in a round after that
 $updates = $first + 2 * $round
 
 function Invoke-Step($name, $program, $arguments) {

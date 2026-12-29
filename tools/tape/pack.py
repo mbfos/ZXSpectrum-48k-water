@@ -20,7 +20,8 @@ after the others, 0 is literals and 1 a match. A match with 256 in place
 of its distance is the end. src/unpack.asm is the other half.
 
 Before that, tables that change evenly become differences, and one that
-can be made from another is left out.
+can be made from another is left out. The lines of the glass in each
+picture become differences from the picture before.
 """
 import re
 import sys
@@ -230,16 +231,39 @@ def differences(data, step):
                  for at, value in enumerate(data))
 
 
+def list_differences(image, base, tips, count):
+    """Take from each picture's lines those of the picture before.
+
+    tips is where the table of pictures is; its first word is the place of
+    the lines. This goes backwards, as the Z80 adds them up forwards: then
+    both find the same bytes, also where the list before is shorter.
+    """
+    def place(number):
+        """Return where the lines of a picture are in the image."""
+        at = tips - base + 8 * number
+        return int.from_bytes(image[at:at + 2], 'little') - base
+
+    for number in range(count - 1, 0, -1):
+        at, before, size = place(number), place(number - 1), 0
+        for _ in range(4):              # a count, then 4 bytes for each
+            size += 1 + 4 * image[at + size]
+        image[at:at + size] = bytes(
+            (image[at + n] - image[before + n]) % 256 for n in range(size))
+
+
 def main():
     """pack.py program.bin symbols packed.bin settings.inc"""
     image = bytearray(Path(sys.argv[1]).read_bytes())
     sym = {name: int(value, 16) for name, value in re.findall(
         r'^(\S+): EQU 0x([0-9A-F]+)', Path(sys.argv[2]).read_text(), re.M)}
     base = sym['Image']
-    parts = {'SPANS': ('Spans', 'Poses', 2), 'RISES': ('Rises', 'Belows', 4)}
+    list_differences(image, base, sym['Tips'], sym['TIP_BY'])
+    parts = {'SPANS': ('Spans', 'Tips', 2), 'TIPS': ('Tips', 'Poses', 8),
+             'POSES': ('Poses', 'Belows', 4)}
     names = {'IMAGE': base, 'IMAGE_END': sym['High_End'],
              'START': sym['Start'], 'STACK_TOP': sym['Stack_Top'],
-             'PUSH_X': sym['Push_X'], 'PUSH_Y': sym['Push_Y']}
+             'PICTURES': sym['TIP_BY'], 'PUSH_X': sym['Push_X'],
+             'PUSH_Y': sym['Push_Y']}
     for name, (first, end, step) in parts.items():
         part = slice(sym[first] - base, sym[end] - base)
         image[part] = differences(image[part], step)

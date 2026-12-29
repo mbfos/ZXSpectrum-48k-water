@@ -66,7 +66,7 @@ def main():
     lines = [f'{name:15s} EQU     {getattr(lm, name)}' for name in (
         'COUNT', 'REACH', 'SIZE', 'BELOW_RIM', 'GRAVITY', 'TOP_SPEED',
         'TOP_FALL', 'POUR_GAP', 'POUR_Y', 'POUR_VY', 'TIP_AT', 'POSES',
-        'HOLD', 'TIP_BY', 'RISE_WITH', 'RISE_SEEN', 'RISE_BY',
+        'TIP_BY', 'RISE_WITH', 'RISE_SEEN', 'RISE_BY',
         'WATER_END', 'HIDDEN', 'WHITE', 'DRAG', 'LEAST_BOUNCE')]
     lines += [f'TOPS_PAGE       EQU     {TOPS_PAGE}',
               f'LEVEL_BASE      EQU     {LEVEL_BASE}']

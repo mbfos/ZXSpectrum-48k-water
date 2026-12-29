@@ -1,32 +1,34 @@
 """Make the data that draw the tumbler: upright, and tipped.
 
 Upright, it is a picture, a column of the screen at a time. Tipped, it is
-drawn with lines. There is a list of them for each pose, and for every
-column that they cross, the first and last line on the screen that they
-use. Lines count from lm.HIDDEN lines above the screen, for the first
-update of the pose; it only rises after that. From SHIFT_POSE on it also
-goes left, by a little more in each update.
-
-Until then, the flat lines are kept as bytes, which are quicker to draw.
+drawn with lines. There is a list of them for each picture, as its angle
+changes every time. For every column that they cross there are also the
+first and last line on the screen that they use. A list of those serves
+for a few pictures. Lines count from lm.HIDDEN lines above the screen.
 """
 import liquid_model as lm
 
-ART_TOP, ART_END = 8, 176               # lines of the picture that are kept
+ART_TOP, ART_END = 32, 176              # lines of the picture that are kept
 SIDE_ROWS = range(lm.BELOW_RIM >> 3, (lm.WATER_END >> 3) - 1)
-CODE = 'Steep_Right', 'Steep_Left'      # by way
 # Balls whose pushes are worked out in the first of two pictures, by pose.
 # It does not change the result, only shares out the time
-SPLITS = [23, 22, 22, 22, 22, 22, 22, 22, 19, 20, 19, 18, 18, 17] + [17] * 7
+SPLITS = [16] * lm.POSES
 assert max(SPLITS) < lm.COUNT
 assert len(SPLITS) == lm.POSES
-# Lists of spans in a pose, where time is shortest. The rest have one
-LISTS = {12: 3, 13: 6}
-WALL_POSE = 4                           # it leans to the right from here on
-QUARTERS = 4, 4, 0, 1, 2, 3             # of the next tables, by update of a
-                                        # pose; 4 = none
-assert len(QUARTERS) == lm.HOLD
-SHIFT_POSE = next(n for n, left in enumerate(lm.LEFT_GONE)
-                  if left) // lm.HOLD   # the first that goes left
+# Pictures from which a new list of lines used serves. More lists have fewer
+# lines in each, so less is copied, but they take memory
+CUTS = list(range(0, lm.TIP_BY, 6))
+WALL_FROM = 45                          # it leans to the right from here on
+TURN_FROM, TURN_END = 72, 176           # places of balls while it tips
+assert TURN_FROM <= lm.BELOW_RIM + lm.HIDDEN
+assert TURN_FROM <= min(lm.LEFT[TURN_FROM:TURN_END])
+assert TURN_END > max(lm.RIGHT[TURN_FROM:TURN_END] + lm.FLOOR)
+# Memory for the lists of lines, fastest first: the rest of the tables, the
+# gaps in the pages of the balls, and then slow memory
+PLACES = [('Glass_High', 0x0E00)]
+PLACES += [(f'Drops + {page * 256 + start}', 96)
+           for start in (0x20, 0xA0) for page in range(14)]
+assert lm.COUNT < 0x20
 
 
 def art():
@@ -38,35 +40,36 @@ def art():
                      for col in range(used[0], used[-1] + 1)]
 
 
-def spans(strokes, lifted, steps, balls):
+def spans(steps, wanted, balls):
     """Return {column: (first, last line)} for some lines of the glass.
 
-    They hold in all of those updates, while the glass goes left. Columns
-    count as if it had gone left by whole columns only, so by less than one
-    it can use the column before as well. Steep lines are not drawn above
-    the screen, but where balls can be the column must be cleared there.
+    They hold in all of those pictures. Lines count as if the glass had not
+    risen since the first of its list, and columns as if it had not gone
+    left at all. Where balls can be, a column must be cleared above the
+    screen too.
     """
     out = {}
-    for left in {lm.LEFT_GONE[n] for n in steps}:
-        for stroke in strokes:
-            for x, line in lm.stroke_pixels(stroke, lifted):
-                if line < lm.HIDDEN and stroke[4] < 2 and not balls:
-                    break
-                col = (x - left >> 3) + (left >> 3)
+    for step in steps:
+        start = max(cut for cut in CUTS if cut <= step)
+        risen = lm.LIFTED[step] - lm.LIFTED[start]
+        for number in wanted:
+            for x, line in lm.stroke_pixels(lm.LINES[step][number],
+                                            0 if balls else lm.HIDDEN):
+                col = (x >> 3) + (lm.LEFT_GONE[step] >> 3)
+                line = line + risen
                 first, last = out.get(col, (line, line))
                 out[col] = min(first, line), max(last, line)
     return out
 
 
 def guard_from():
-    """Return the update from which places count from the guard's edge.
+    """Return the picture from which places count from the guard's edge.
 
     A place must fit in a byte, so before that none may be left of the
     screen, and afterwards none may be too far right.
     """
-    reach = [[x - left for stroke in lm.STROKES[n // lm.HOLD]
-              for x, _ in lm.stroke_pixels(stroke, lm.LIFTED[n])]
-             for n, left in enumerate(lm.LEFT_GONE)]
+    reach = [[x for stroke in strokes for x, _ in lm.stroke_pixels(stroke)]
+             for strokes in lm.STROKES]
     first = next(n for n, xs in enumerate(reach) if xs and min(xs) < 0)
     assert all(-lm.GUARD <= x < 256 - lm.GUARD
                for xs in reach[first:] for x in xs)
@@ -79,41 +82,12 @@ def data_bytes(values):
 
 
 def spans_name(step):
-    """Return the name of the spans for an update.
+    """Return the name of the list of lines used in a picture.
 
-    One list serves while the glass is in the same pose and column. Where
-    time is shortest there are more in a pose, for fewer lines in each.
+    One serves from a cut on while the glass is in the same column.
     """
-    pose, update = divmod(step, lm.HOLD)
-    part = update * LISTS.get(pose, 1) // lm.HOLD
-    return f'Spans_{pose}_{lm.LEFT_GONE[step] >> 3}_{part}'
-
-
-def runs(strokes, lifted):
-    """Return data for flat lines: how many runs of bytes, and those.
-
-    A run goes down a column: page, line, length, bytes. All of one that
-    starts above the buffer is left out, so it must not reach the screen.
-    """
-    cells = {}
-    for stroke in strokes:
-        for x, line in lm.stroke_pixels(stroke, lifted):
-            place = x >> 3, line
-            cells[place] = cells.get(place, 0) | 128 >> (x & 7)
-    found = []
-    for col, line in sorted(cells):
-        if found and found[-1][0] == col and line - found[-1][2] <= 2:
-            found[-1][2] = line
-        else:
-            found.append([col, line, line])
-    found = [run for run in found if run[2] >= lm.HIDDEN]
-    out = [data_bytes((len(found),))]
-    for col, first, last in found:
-        assert last - first < lm.HIDDEN
-        out.append(data_bytes(
-            [f'HIGH Buffer + {col}', first, last + 1 - first]
-            + [cells.get((col, n), 0) for n in range(first, last + 1)]))
-    return out
+    start = max(cut for cut in CUTS if cut <= step)
+    return f'Spans_{start}_{lm.LEFT_GONE[step] >> 3}'
 
 
 def span_lines(columns):
@@ -128,78 +102,78 @@ def span_lines(columns):
     return out
 
 
+def stroke_lists():
+    """Return data: the lines of each picture, where there is room.
+
+    For each way there is how many, then x, line, length and step.
+    """
+    guard, sizes = guard_from(), [size for _, size in PLACES]
+    lists, late = [[] for _ in PLACES], []
+    for n, strokes in enumerate(lm.STROKES):
+        text = [f'Strokes_{n}:']
+        for way in range(4):
+            some = [stroke for stroke in strokes if stroke[4] == way]
+            text.append(data_bytes((len(some),)))
+            text += [data_bytes((x + lm.GUARD * (n >= guard), line, length,
+                                 step))
+                     for x, line, length, step, _ in some]
+        size = 4 + 4 * len(strokes)
+        room = next((at for at, left in enumerate(sizes) if left >= size),
+                    None)
+        if room is None:
+            late += text
+        else:
+            sizes[room] -= size
+            lists[room] += text
+    out = []
+    for (place, size), text, left in zip(PLACES, lists, sizes):
+        if text:
+            out += [f'        ORG     {place}'] + text
+            out.append(f'        ASSERT  $ - ({place}) == {size - left}')
+    return out, late
+
+
 def tables():
-    """Return the text of the poses, their lines and their spans."""
-    strokes, columns, listing = [], [], ['Poses:']
-    for n in range(lm.POSES):
-        lifted = lm.LIFTED[n * lm.HOLD]
-        listing += [f'        DW      Strokes_{n}',
-                    data_bytes((lm.ACROSS[n] % 256, lm.PULL_ALONG[n],
-                                lm.PULL_DOWN[n], SPLITS[n], 0, 0))]
+    """Return the text of the settings, the lines and their spans."""
+    strokes, late = stroke_lists()
+    guard, columns = guard_from(), []
+    names = [spans_name(n) for n in range(lm.TIP_BY)]
+    for name in dict.fromkeys(names):
+        steps = [n for n in range(lm.TIP_BY) if names[n] == name]
         # The left side goes with the rim once it leans over the balls, so
         # that the space between is not copied. Before that, balls can be
         # in columns that only the side is in
-        apart = lm.STROKES[n][:lm.RIM_PARTS]
-        apart += [lm.STROKES[n][-2]] * (n >= WALL_POSE)
-        kept = [s for s in lm.STROKES[n] if s[1] >= lifted + lm.HIDDEN]
-        strokes.append(f'Strokes_{n}:             ; ' + (
-            'page, line, length, step, code' if n < SHIFT_POSE else
-            'x, line, length, step'))
-        flat = [] if n >= SHIFT_POSE else [s for s in kept if s[4] >= 2]
-        for way in range(4):
-            some = [stroke for stroke in kept
-                    if stroke[4] == way and stroke not in flat]
-            strokes.append(data_bytes((len(some),)))
-            for x, line, length, step, _ in some:
-                if n >= SHIFT_POSE:
-                    strokes.append(data_bytes((
-                        x, line - lifted - lm.HIDDEN, length, step)))
-                    continue
-                pixel = 7 - x % 8 if way % 2 else x % 8
-                strokes.append(data_bytes((
-                    f'HIGH Buffer + {x >> 3}', line - lifted - lm.HIDDEN,
-                    length, step,
-                    f'LOW ({CODE[way]} + {pixel} * STEEP_SIZE)')))
-        strokes += runs(flat, lifted)
-        rim = [s for s in kept if s in apart]
-        body = [s for s in lm.STROKES[n] if s not in apart]
-        updates = [step for step in range(lm.TIP_BY)
-                   if step // lm.HOLD == n]
-        for name in dict.fromkeys(map(spans_name, updates)):
-            columns.append(f'{name}:')
-            parts = [spans(part, lifted, [
-                step for step in updates if spans_name(step) == name],
-                           part is body) for part in (body, rim)]
-            cols = [col for used in parts for col in used] or [0]
-            columns.append(data_bytes((min(cols) % 256, max(cols) + 1)))
-            for used in parts:
-                columns += span_lines(used)
-    guard = guard_from()
-    listing.append('Rises:                  ; up for balls, in all; for the '
-                   'glass, in this pose;')
-    listing.append('                        ; left; page of the column that '
-                   'was at the left')
+        apart = list(range(lm.RIM_PARTS))
+        if steps[0] >= WALL_FROM:
+            apart.append(len(lm.LINES[0]) - 2)
+        body = [n for n in range(len(lm.LINES[0])) if n not in apart]
+        parts = spans(steps, body, True), spans(steps, apart, False)
+        cols = [col for used in parts for col in used] or [0]
+        columns += [f'{name}:', data_bytes((min(cols) % 256, max(cols) + 1))]
+        for used in parts:
+            columns += span_lines(used)
+    listing = ['Tips:                   ; by picture: its lines, and those '
+               'used; up for balls,',
+               '                        ; and for the glass in this list; '
+               'left; page of the',
+               '                        ; column that was at the left']
     for n, lifted in enumerate(lm.LIFTED):
-        pose = n // lm.HOLD
-        listing.append(data_bytes((
-            min(255, lm.UP[pose] + lifted),
-            lifted - lm.LIFTED[pose * lm.HOLD],
+        start = max(cut for cut in CUTS if cut <= n)
+        listing += [f'        DW      Strokes_{n}, {names[n]}', data_bytes((
+            min(255, lm.UP[n // 2] + lifted), lifted - lm.LIFTED[start],
             (lm.LEFT_GONE[n] - lm.GUARD * (n >= guard)) % 256,
-            f'HIGH Buffer - {lm.LEFT_GONE[n] >> 3}')))
+            f'HIGH Buffer - {lm.LEFT_GONE[n] >> 3}'))]
+    listing.append('Poses:                  ; of the balls: across; pull '
+                   'along, down; first pushes')
+    listing += [data_bytes((across % 256, along, down, split))
+                for across, along, down, split in zip(
+                    lm.ACROSS, lm.PULL_ALONG, lm.PULL_DOWN, SPLITS)]
     listing += ['Belows:'] + [data_bytes(lm.BELOW[at:at + 14])
                               for at in range(0, lm.RISE_BY, 14)]
-    listing.append('Steps:                  ; 8 * pose + the quarter to make')
-    steps = [8 * (n // lm.HOLD) + (
-        QUARTERS[n % lm.HOLD] if n < lm.POSES * lm.HOLD else 4)
-             for n in range(lm.TIP_BY + lm.HOLD)]
-    listing += [data_bytes(steps[at:at + 14])
-                for at in range(0, len(steps), 14)]
-    listing.append('Spans_By_Step:')
-    listing += [f'        DW      {spans_name(n)}' for n in range(lm.TIP_BY)]
     listing.append('Turns:                  ; sine and cosine, times 256')
     for sine, cosine in zip(lm.SINES, lm.COSINES):
         listing.append(f'        DW      {sine}, {cosine}')
-    return listing, strokes, columns
+    return listing + late, strokes, columns
 
 
 def make(out):
@@ -212,8 +186,9 @@ def make(out):
                  for n in range(8)) for col in picture]
     left, right = sides.index(False), sides[::-1].index(False)
     assert not any(sides[left:-right])
-    return [f'SHIFT_FROM      EQU     {SHIFT_POSE * lm.HOLD}',
-            f'GUARD_FROM      EQU     {guard_from()}',
+    return [f'GUARD_FROM      EQU     {guard_from()}',
+            f'TURN_FROM       EQU     {TURN_FROM}',
+            f'TURN_END        EQU     {TURN_END}',
             f'GUARD_COLUMNS   EQU     {lm.GUARD >> 3}',
             f'ART_LEFT        EQU     {left}',
             f'ART_RIGHT       EQU     {right}',

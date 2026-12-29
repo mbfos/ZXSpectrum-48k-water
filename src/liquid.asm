@@ -99,13 +99,13 @@ Liquid_Tick:
         JR      Z, .tip
         CALL    Add_Ball
         LD      A, (Step)
-        SUB     TIP_AT - HOLD           ; it will tip soon
+        SUB     TIP_AT - 2              ; it will tip soon
         CALL    NC, Make_Turns
         JR      Tick_Move
 .tip
         CALL    Tip_Settings
         LD      A, (Step)
-        ADD     A, HOLD
+        ADD     A, 2
         CALL    Make_Turns
         LD      A, (Step)               ; two pictures for each time that
         RRCA                            ; the balls move

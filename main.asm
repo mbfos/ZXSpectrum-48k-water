@@ -23,14 +23,15 @@ Level           EQU     Pages + 0x1100  ; density -> pressure level
 Left_Limit      EQU     Pages + 0x1200  ; line -> how far left a ball can go
 Right_Limit     EQU     Pages + 0x1300
 Floor_Limit     EQU     Pages + 0x1400  ; place across -> how far down
-Glass_High      EQU     Pages + 0x1500  ; the lines
+Glass_High      EQU     Pages + 0x1500  ; the lines, in each picture. More
+                                        ; are in the gaps of Drops
 PAGES_SIZE      EQU     0x1500
 
 ; The picture of the glass has a page for each column. It is in memory that
 ; is slow while the TV draws. The program begins here
 Image           EQU     0x5C00
 Art             EQU     Image
-Spans           EQU     0x7000          ; columns and settings of the tipped glass;
+Spans           EQU     0x6C00          ; columns and settings of the tipped glass;
                                         ; slow too
 
 ; Work space
@@ -156,7 +157,7 @@ Code_End:
         INCBIN  "liquid_pages.bin"
         ASSERT  $ == Glass_High
         INCLUDE "glass_strokes.inc"
-High_End:
+High_End        EQU     Vars            ; the program ends here
 
         ORG     Spans
         INCLUDE "glass_spans.inc"
@@ -174,7 +175,7 @@ column  DEFL    column + 1
         ASSERT  Art + ART_COLUMNS * 256 <= Spans
         ASSERT  Buffer + 32 * 256 <= Turn_Pages && Turn_Pages + 0x400 <= Pages
         ASSERT  Spans_End <= Start
-        ASSERT  High_End <= Tops
+        ASSERT  Glass_High + 0x0E00 <= Tops
         ASSERT  HIGH Push_X == 2 * LEVEL_BASE && (HIGH Push_X & 0x0F) == 0
 
         ORG     Vars
@@ -184,8 +185,7 @@ Pace:           DS      1               ; television frames per update
 Frames:         DS      2               ; television frames
 Shown:          DS      1               ; frame of the last picture
 Count:          DS      1               ; balls so far
-Lifted:         DS      1               ; lines risen since the pose began
-Gone_Left:      DS      1               ; pixels to the left, less the guard
+Lifted:         DS      1               ; lines risen since its list began
 Tip_From:       DS      1               ; columns the tipped glass uses, from
 Tip_To:         DS      1               ; and to
 Strokes_Now:    DS      2               ; the lines of the pose

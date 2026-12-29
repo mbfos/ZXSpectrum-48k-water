@@ -12,7 +12,7 @@ every value exactly.
 """
 import math
 
-COUNT = 24
+COUNT = 20
 REACH = 16                              # balls closer than this interact
 BALL = """
 ....####....
@@ -33,11 +33,11 @@ SIZE = len(BALL)
 # The tumbler, seen a little from above. It is wider at the rim, and its
 # floor curves. Lengths are in pixels, and lines count from the top.
 MIDDLE = 128                            # when it is half way
-RIM, EDGE = 18, 160                     # line of the rim; of the floor's ends
-RIM_RADIUS, FLOOR_RADIUS = 70, 55       # inside the glass
-RIM_DIP, FLOOR_DIP = 7, 7               # how much the curves dip in front
+RIM, EDGE = 46, 160                     # line of the rim; of the floor's ends
+RIM_RADIUS, FLOOR_RADIUS = 56, 44       # inside the glass
+RIM_DIP, FLOOR_DIP = 6, 6               # how much the curves dip in front
 THICK, BASE = 4, 2                      # glass at the sides, and below
-BELOW_RIM = 32                          # first row under the rim's front
+BELOW_RIM = 56                          # first row under the rim's front
 WATER_END = 168                         # first line below the balls
 HIDDEN = 16                             # lines above the screen
 GUARD = 56                              # pixels to its left, never shown
@@ -53,15 +53,14 @@ POUR_GAP = 4
 POUR_X = [79 + n * 7 % 3 for n in range(COUNT)]             # not too regular
 POUR_VX = [385 + n * 11 % 31 for n in range(COUNT)]         # 1/256 pixel
 POUR_Y, POUR_VY = HIDDEN - 12, 4 * 256
-POSES, TURN = 21, 3                     # how it can be tipped; degrees apart
-HOLD = 6                                # pictures in each pose
-DRIFT = 1.5                             # pixels to the left for each pose
 TIP_AT = POUR_GAP * COUNT + 50
 RIM_PARTS = 12                          # lines that make the tipped rim
-TIP_BY = POSES * HOLD - 5               # the last picture shows no more of it
+TIP_BY = 121                            # the last picture shows no more of it
+TILT, EASE = 60, 0.3                    # degrees in all; it turns faster and
+                                        # faster for this part of the time
 RISE_AT = TIP_AT + TIP_BY
-RISE_WITH = 69                          # picture of the tip when one follows
-RISE_FROM, RISE_FRAMES = 184, 163       # lines below its place; TV frames
+RISE_WITH = 66                          # picture of the tip when one follows
+RISE_FROM, RISE_FRAMES = 155, 163       # lines below its place; TV frames
 RISE_SEEN = TIP_BY - RISE_WITH          # updates done by then
 RISE_BY = (RISE_FRAMES + 1) // 2        # the first glass takes all of these
 END_AT = RISE_AT + RISE_BY
@@ -69,8 +68,9 @@ END_AT = RISE_AT + RISE_BY
 # half way in between. So they fall faster. What pulls them turns further
 # than the glass, or else they hardly slide.
 TIP_GRAVITY, LEAD = 107, 2.0
-PIVOT = MIDDLE, 95 + HIDDEN             # the glass turns about this place
-LEFT_FROM, LEFT_BY = 57, 104            # update when it also goes left; how
+PIVOT = MIDDLE, 109 + HIDDEN            # the glass turns about this place
+DRIFT = 30                              # pixels to the left, evenly
+LEFT_FROM, LEFT_BY = 57, 85             # update when it goes left faster; how
                                         # far, so that its lip is at the pour
 
 STIFFNESS, NEAR, REST = 1.0, 12.0, 1.0
@@ -162,40 +162,51 @@ def _round(value):
     return math.floor(value + 0.5)
 
 
-# Tipping. A place (x, line) in the upright glass goes to
-#     x * cos - line * sin + ACROSS,  x * sin + line * cos - UP - lifted
-# The Z80 adds up x * sin in steps of 1/256, so do the same here.
-SINES = [_round(256 * math.sin(math.radians(n * TURN))) for n in range(POSES)]
-COSINES = [_round(256 * math.cos(math.radians(n * TURN)))
-           for n in range(POSES)]
-
-
 def times(n, step):
     """Return n * step / 256 to the nearest whole number."""
     return n * step + 128 >> 8
 
 
+def _angle(n):
+    """Return how far the glass is tipped in a picture, in radians."""
+    part = n / (TIP_BY - 1)
+    part = part * part / 2 / EASE if part < EASE else part - EASE / 2
+    return math.radians(TILT * part / (1 - EASE / 2))
+
+
+# Tipping. How far the glass has risen, by picture; how far it has gone to
+# the left; and how far below its place the next one still is, which slows
+# down. The glass is drawn from the exact ones, the balls from whole pixels.
+_RISEN = [205 * (n / 126) ** 2.1 for n in range(TIP_BY)]
+_GONE = [DRIFT * n / (TIP_BY - 1) + LEFT_BY * (
+    max(0, n - LEFT_FROM) / (TIP_BY - 1 - LEFT_FROM)) ** 1.7
+         for n in range(TIP_BY)]
+LIFTED, LEFT_GONE = [_round(v) for v in _RISEN], [_round(v) for v in _GONE]
+BELOW = [_round(RISE_FROM * (1 - (2 * n + 1) / RISE_FRAMES) ** 1.6)
+         for n in range(RISE_BY)]
+
+# The angle of the glass changes in every picture. That of the balls changes
+# in every other one: they are then off by less than half a pixel. A ball at
+# (x, line) in the upright glass goes to
+#     x * cos - line * sin + ACROSS - left,
+#     x * sin + line * cos - UP - lifted
+# The Z80 adds up x * sin in steps of 1/256, so do the same here.
+POSES = (TIP_BY + 1) // 2
+SINES = [_round(256 * math.sin(_angle(2 * n))) for n in range(POSES)]
+COSINES = [_round(256 * math.cos(_angle(2 * n))) for n in range(POSES)]
+
+
 def _pose(n):
     """Return ACROSS and UP for the top left corner of a ball."""
     x, line = PIVOT[0] - SIZE // 2, PIVOT[1] - SIZE // 2
-    return (x - times(x, COSINES[n]) + times(line, SINES[n])
-            - _round(DRIFT * n),
+    return (x - times(x, COSINES[n]) + times(line, SINES[n]),
             times(x, SINES[n]) + times(line, COSINES[n]) - line)
 
 
 ACROSS, UP = zip(*map(_pose, range(POSES)))
-_PULL = [math.radians(min(90, n * TURN * LEAD)) for n in range(POSES)]
+_PULL = [min(math.pi / 2, LEAD * _angle(2 * n)) for n in range(POSES)]
 PULL_ALONG = [_round(TIP_GRAVITY * math.sin(a)) for a in _PULL]
 PULL_DOWN = [_round(TIP_GRAVITY * math.cos(a)) for a in _PULL]
-# How far the glass has risen, by picture while it tips; and how far below
-# its place the next one still is, which slows down
-LIFTED = [_round(205 * ((n / 1.5 + 1) / 84) ** 2.1) for n in range(TIP_BY)]
-# How far it has gone to the left as well
-LEFT_GONE = [_round(LEFT_BY * (max(0, n - LEFT_FROM)
-                               / (TIP_BY - 1 - LEFT_FROM)) ** 1.7)
-             for n in range(TIP_BY)]
-BELOW = [_round(RISE_FROM * (1 - (2 * n + 1) / RISE_FRAMES) ** 1.6)
-         for n in range(RISE_BY)]
 
 
 def _outline():
@@ -215,44 +226,39 @@ def _outline():
             [(MIDDLE - 0.5 + wide, RIM), (MIDDLE - 0.5 + low, base)]]
 
 
-def _strokes(n):
-    """Return the lines of a pose: (x, line, length, step, way).
+def _lines(n):
+    """Return the lines of a tipped picture: (x, line, length, step, way).
 
     Each goes up from its lower end, one pixel at a time: up if steep, or
     else along. The other direction moves by step / 256. way is 0 for steep
     and to the right, 1 steep and left, 2 flat and right, 3 flat and left.
     """
-    sine, cosine = SINES[n] / 256, COSINES[n] / 256
-    strokes = []
+    sine, cosine = math.sin(_angle(n)), math.cos(_angle(n))
+    lines = []
     for places in _outline():
         turned = []
         for x, line in places:
             x, line = x - PIVOT[0], line + HIDDEN - PIVOT[1]
-            turned.append((_round(PIVOT[0] - DRIFT * n
-                                  + x * cosine - line * sine),
-                           _round(PIVOT[1] + x * sine + line * cosine)))
+            turned.append((
+                _round(PIVOT[0] + x * cosine - line * sine - _GONE[n]),
+                _round(PIVOT[1] + x * sine + line * cosine - _RISEN[n])))
         for (x1, y1), (x2, y2) in zip(turned, turned[1:]):
             if y1 < y2:
                 x1, y1, x2, y2 = x2, y2, x1, y1
             along, up = abs(x2 - x1), y1 - y2
             length = max(along, up)
-            if length:                  # it always is, so far
-                step = min(255, _round(256 * min(along, up) / length))
-                strokes.append((x1, y1, length, step,
-                                2 * (along > up) + (x2 < x1)))
-    return strokes
+            step = min(255, _round(256 * min(along, up) / max(1, length)))
+            lines.append((x1, y1, length, step,
+                          2 * (along > up) + (x2 < x1)))
+    return lines
 
 
-STROKES = [_strokes(n) for n in range(POSES)]
-
-
-def stroke_pixels(stroke, lifted):
-    """Return the places of a line that are in the buffer, x and line."""
+def stroke_pixels(stroke, top=HIDDEN):
+    """Return the places of a line, x and line, as far up as top."""
     x, line, length, step, way = stroke
-    line -= lifted
     part, out = 128, []
     for _ in range(length):
-        if line < 0:
+        if line < top:
             break
         out.append((x, line))
         part += step
@@ -267,10 +273,18 @@ def stroke_pixels(stroke, lifted):
     return out
 
 
-# The upright glass is the first pose, so nothing changes when it tips
+def _strokes(lines):
+    """Return the lines without what is above the screen."""
+    found = [(x, line, len(stroke_pixels((x, line, length, step, way))),
+              step, way) for x, line, length, step, way in lines]
+    return [stroke for stroke in found if stroke[2]]
+
+
+LINES = [_lines(n) for n in range(TIP_BY)]
+STROKES = [_strokes(lines) for lines in LINES]
+# The upright glass is the first of them, so nothing changes when it tips
 GLASS = {(x, line - HIDDEN) for stroke in STROKES[0]
-         for x, line in stroke_pixels(stroke, 0)}
-assert LIFTED[0] == 0
+         for x, line in stroke_pixels(stroke)}
 
 
 def glass_lines(below=0):
@@ -376,7 +390,7 @@ class Liquid:
         # When it tips, what turns is the direction in which they fall.
         push, down, ceiling = 0, GRAVITY, 0
         if tipping:
-            pose = (self.time - 1 - TIP_AT) // HOLD
+            pose = (self.time - 1 - TIP_AT) // 2
             push, down = PULL_ALONG[pose], PULL_DOWN[pose]
             ceiling = BELOW_RIM + HIDDEN    # no ball falls out
             assert all(p.y >> 8 >= ceiling for p in self.drops)
@@ -417,7 +431,7 @@ def places(liquid):
         spots = [(x + a >> 1, y + b >> 1)
                  for (x, y), (a, b) in zip(spots, liquid.before)]
     tipped = done - TIP_AT
-    n = tipped // HOLD
+    n = tipped // 2
     return [(times(x, COSINES[n]) - times(y, SINES[n]) + ACROSS[n]
              - LEFT_GONE[tipped],
              times(x, SINES[n]) + times(y, COSINES[n]) - UP[n]
@@ -433,11 +447,10 @@ def draw(liquid):
         if tipped >= RISE_WITH:         # the next glass, further down
             below = BELOW[tipped - RISE_WITH]
             lines, end = glass_lines(below), below & ~7
-        for stroke in STROKES[tipped // HOLD]:
-            for x, line in stroke_pixels(stroke, LIFTED[tipped]):
-                x -= LEFT_GONE[tipped]
+        for stroke in STROKES[tipped]:
+            for x, line in stroke_pixels(stroke):
                 assert -GUARD <= x < 256 and line < end + HIDDEN
-                if line >= HIDDEN and x >= 0:
+                if x >= 0:
                     lines[line - HIDDEN] |= 1 << 255 - x
     else:
         lines = glass_lines(BELOW[done - RISE_AT] if done >= RISE_AT else 0)

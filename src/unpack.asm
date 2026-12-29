@@ -93,10 +93,41 @@ Unpacked:
         LD      HL, SPANS + 2
         LD      BC, SPANS_SIZE - 2
         CALL    Add_Up
-        LD      DE, RISES               ; the same for rows of four
-        LD      HL, RISES + 4
-        LD      BC, RISES_SIZE - 4
+        LD      DE, TIPS                ; the same for rows of eight,
+        LD      HL, TIPS + 8
+        LD      BC, TIPS_SIZE - 8
         CALL    Add_Up
+        LD      DE, POSES               ; and of four
+        LD      HL, POSES + 4
+        LD      BC, POSES_SIZE - 4
+        CALL    Add_Up
+
+; The lines of the glass in each picture are less those in the one before
+        LD      IX, TIPS
+        LD      B, PICTURES - 1
+.picture
+        LD      E, (IX + 0)             ; DE = the one before
+        LD      D, (IX + 1)
+        LD      L, (IX + 8)
+        LD      H, (IX + 9)
+        LD      C, 4
+.way
+        CALL    Add_Byte                ; how many lines, 4 bytes each
+        ADD     A, A
+        ADD     A, A
+        JR      Z, .no_lines
+        PUSH    BC
+        LD      B, A
+.line_byte
+        CALL    Add_Byte
+        DJNZ    .line_byte
+        POP     BC
+.no_lines
+        DEC     C
+        JR      NZ, .way
+        LD      DE, 8
+        ADD     IX, DE
+        DJNZ    .picture
         LD      DE, PUSH_X              ; pushes down are those along, with
         LD      HL, PUSH_Y              ; the two halves of the place swapped
 .push
@@ -119,15 +150,18 @@ Unpacked:
 
 ; Add to each of BC bytes at HL the one at DE
 Add_Up:
+        CALL    Add_Byte
+        DEC     BC
+        LD      A, B
+        OR      C
+        JR      NZ, Add_Up
+        RET
+Add_Byte:
         LD      A, (DE)
         ADD     A, (HL)
         LD      (HL), A
         INC     DE
         INC     HL
-        DEC     BC
-        LD      A, B
-        OR      C
-        JR      NZ, Add_Up
         RET
 Unpack_End:
         ASSERT  PACKED > 0x6000 && Unpack >= IMAGE_END + SPARE - 8

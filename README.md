@@ -1,17 +1,17 @@
 # Water Tank
 
-24 glass balls, poured from tumbler to tumbler without end, simulated live on a
+20 glass balls, poured from tumbler to tumbler without end, simulated live on a
 stock 48K ZX Spectrum at a steady 25 frames a second.
 
-One round takes 297 updates, 11.9 seconds:
+One round takes 278 updates, 11.1 seconds:
 
-1. **The balls are poured in** from the side, one every 4 updates, and settle (146
+1. **The balls are poured in** from the side, one every 4 updates, and settle (130
    updates).
 2. **The glass tips and rises** and swings to the left, off the top left of the screen,
    and the balls run into its low corner (121). Its lip ends up where the next pour
    comes from, so that the balls fall into the middle of the next glass. An empty
    glass follows it up from below, so the screen is never empty.
-3. **The new glass gets to its place** (30), and the same 24 balls are poured into it.
+3. **The new glass gets to its place** (27), and the same 20 balls are poured into it.
 
 The first glass comes up alone, in 82 updates.
 
@@ -35,7 +35,7 @@ first error, warning or failed test.
 
 | Output | What it is |
 |---|---|
-| `builds/water-tank.tap` | The program, packed. 66 s to load at normal tape speed |
+| `builds/water-tank.tap` | The program, packed. 76 s to load at normal tape speed |
 | `builds/water-tank.gif`, `.png` | One round at its measured speed; a sheet of 16 |
 
 It needs these tools, at the paths set at the top of `build.ps1`:
@@ -48,11 +48,11 @@ It needs these tools, at the paths set at the top of `build.ps1`:
 
 ## How it works
 
-- **Live:** 24 balls that push and drag on each other, gravity that turns
+- **Live:** 20 balls that push and drag on each other, gravity that turns
   as the glass tips, the balls and the tipped glass drawn at each angle.
 - **Prepared:** force tables, ball-drawing code, the picture of the tumbler, the
-  limits its sides and floor set, where each ball comes in, and for each of 21 angles
-  the ends of the lines that make the tipped glass, or the bytes of its flat parts.
+  limits its sides and floor set, where each ball comes in, and for each of 121
+  pictures of the tip where the lines of the glass start, how long and how steep they are.
 - **Method:** *Particle-based Viscoelastic Fluid Simulation*, simplified to visit
   each pair of balls once per update. Each ball uses its pressure from the update
   before. The paper's springs, which make a fluid elastic, are left out.
@@ -68,8 +68,10 @@ It needs these tools, at the paths set at the top of `build.ps1`:
   across. The balls move in a flat layer, not in depth.
 - **The tip:** the balls are always simulated in a glass that stands upright. What
   turns is the direction in which they fall. Each ball's place is then turned with the
-  glass, by tables of sines made as they are needed. The glass tips 3 degrees every 6
-  updates, up to 60. The fall turns twice as far as the glass, or the balls would
+  glass, by tables of sines made as they are needed. The angle of the glass changes in
+  every picture, by 0.6 degrees at most, up to 60. It starts slowly, so that there is no
+  jerk. That of the balls changes in every other picture; they are then off by less than
+  half a pixel. The fall turns twice as far as the glass, or the balls would
   hardly slide.
 - **Two pictures for each move:** while the glass tips, the balls move in every other
   update. The one between shows each ball half way to its next place, and the glass
@@ -87,17 +89,19 @@ It needs these tools, at the paths set at the top of `build.ps1`:
 An update sorts the balls by x, visits each close pair, moves the balls and draws
 them into a buffer. It then waits for the start of a TV frame and copies the used
 part of each column to the screen. The glass is the same plain outline of 20 lines all
-the way round. Upright, it is a ready-made picture. Tipped, its steep lines are drawn
-anew in every update. Its flat ones, most of them in the rim, are kept as bytes, up to 8
-pixels each, until the glass begins to swing to the left; then they are drawn as well.
+the way round. Upright, it is a ready-made picture. Tipped, its lines are drawn anew in
+every update.
 Lists say which lines of the screen each column uses, in two parts, so that the space
 between the left side and the balls is not copied.
 
 The glass can be partly off the left of the screen, so the picture buffer has 7 spare
 columns there that are never shown. The new glass is a copy of the ready-made picture,
 further up each time. While the old one is still leaving, the new one is always below
-it, so the two can be copied one after the other. The copy takes up to 1.2 frames, so
-the TV's beam can pass it, and a moving glass may then show a slight tear.
+it, so the two can be copied one after the other. The copy takes 0.7 of a
+frame on average and 0.93 at most, and the TV draws meanwhile. About a fifth of what
+changes is therefore seen one TV frame (0.02 s) later than the rest, which can look like
+a slight tear. To avoid that, the copy would have to wait for the TV, and there is not
+enough time to spare.
 
 ## Speed
 
@@ -107,29 +111,29 @@ contended memory counted:
 
 | Phase | Frames a second | Mean | Slowest | Limit |
 |---|---|---|---|---|
-| New glass gets to its place | 25 | 0.86 frames | 1.12 | 2 |
-| Pour and settle | 25 | 1.11 | 1.59 | 2 |
-| Tip and rise, with the next glass | 25 | 1.79 | 1.96 | 2 |
+| New glass gets to its place | 25 | 0.62 frames | 0.81 | 2 |
+| Pour and settle | 25 | 1.01 | 1.44 | 2 |
+| Tip and rise, with the next glass | 25 | 1.67 | 1.90 | 2 |
 
-No picture is late. The one with least time to spare has about 2,500 T, or 1.8%.
+No picture is late. The one with least time to spare has about 7,300 T, or 5%.
 
 | Mean T in each part | Pour and settle | Tip and rise |
 |---|---|---|
-| Push the balls apart | 9,117 | 13,550 |
-| Move the balls | 13,081 | 11,411 |
-| Draw the balls | 12,306 | 19,014 |
-| Draw the glass | 11,144 | 22,063 |
-| Copy to the screen, clear the buffer | 28,822 | 54,996 |
-| Pour, sort, settings, sines | 2,544 | 3,558 |
-| Interrupt, main loop | 435 | 436 |
-| **Whole update** | **77,450** | **125,029** |
+| Push the balls apart | 8,306 | 10,523 |
+| Move the balls | 11,326 | 9,573 |
+| Draw the balls | 10,616 | 16,101 |
+| Draw the glass | 12,560 | 24,708 |
+| Copy to the screen, clear the buffer | 24,987 | 51,037 |
+| Pour, sort, settings, sines | 2,142 | 4,694 |
+| Interrupt, main loop | 436 | 436 |
+| **Whole update** | **70,374** | **117,074** |
 
 To measure the parts again after a build, use Python 3.12. The numbers at the end are
-the first update, and how many: 0 82 is the first glass, 82 146 the pour, 228 121 the
+the first update, and how many: 0 82 is the first glass, 82 130 the pour, 212 121 the
 tip.
 
 ```powershell
-& "$env:LOCALAPPDATA\Programs\Python\Python312\python.exe" tools/harness/profile_liquid.py builds/water-tank.bin builds/water-tank.sym 228 121
+& "$env:LOCALAPPDATA\Programs\Python\Python312\python.exe" tools/harness/profile_liquid.py builds/water-tank.bin builds/water-tank.sym 212 121
 ```
 
 ## Memory
@@ -138,24 +142,23 @@ tip.
 |---|---|---|
 | 4000-5AFF | Screen | 6,912 |
 | 5B00-5BFF | Free but slow (contended) | 256 |
-| 5C00-6FFF | Picture of the glass, a page per column; slow | 5,120 |
-| 7000-7FA4 | Tipped glass: lines used in each column, settings, places; slow | 4,005 |
-| 7FA5-7FFF | Free but slow | 91 |
+| 5C00-6BFF | Picture of the glass, a page per column; slow | 4,096 |
+| 6C00-7EF7 | Tipped glass: lines used in each column, settings, places, some of its lines; slow | 4,856 |
+| 7EF8-7FFF | Free but slow | 264 |
 | 8000-842A | Code: main loop, balls | 1,067 |
-| 842B-845A | Where the balls come in, and how fast | 48 |
-| 845B-87F4 | Code that draws a ball, for 8 positions in a byte | 922 |
-| 87F5-94E4 | Code: the glass, the copy to the screen | 3,312 |
-| 94E5-94FF | Free | 27 |
+| 842B-8452 | Where the balls come in, and how fast | 40 |
+| 8453-87EC | Code that draws a ball, for 8 positions in a byte | 922 |
+| 87ED-93E0 | Code: the glass, the copy to the screen | 3,060 |
+| 93E1-94FF | Free | 287 |
 | 9500-9BFF | Spare columns to the left of the buffer, never shown | 1,792 |
 | 9C00-BBFF | Picture buffer, a page per column | 8,192 |
 | BC00-BFFF | Sines and cosines, for this angle and the next | 1,024 |
 | C000-CFFF | Push tables, 8 pages each for x and y | 4,096 |
 | D000-D1FF | Density and pressure tables | 512 |
 | D200-D4FF | Where the glass stops a ball: left, right, floor | 768 |
-| D500-E060 | Tipped glass: its lines, and bytes for the flat ones | 2,913 |
-| E061-E2FF | Free | 671 |
+| D500-E2FF | Tipped glass: its lines, by picture | 3,584 |
 | E300-E3FF | Top of the picture in each column | 256 |
-| E400-F1FF | Balls, a page per property, 24 bytes of each used | 3,584 |
+| E400-F1FF | Balls, a page per property, 21 bytes of each used; more lines of the glass in the gaps | 3,584 |
 | F200-F2FF | Variables, tops of the last picture | 256 |
 | F300-F4FF | Table of 16 times a push | 512 |
 | F500-F6FF | End of the picture in each column, now and last time | 512 |
@@ -166,11 +169,12 @@ tip.
 
 ## Loading
 
-The program fills 5C00-E060, 33,889 bytes with the gaps. `tools/tape/pack.py` packs it
-into 8,082, by replacing bytes that repeat earlier ones; its format borrows ideas from
-ZX0 by Einar Saukas. Tables that change evenly are packed as differences, and the pushes
-down are made from the pushes along. `src/unpack.asm` adds 164 bytes that unpack it over
-itself, in 0.69 s. Both load as one block at C0DA.
+The program fills 5C00-F1FF, 38,400 bytes with the gaps. `tools/tape/pack.py` packs it
+into 9,729, by replacing bytes that repeat earlier ones; its format borrows ideas from
+ZX0 by Einar Saukas. Tables that change evenly are packed as differences, the lines of
+the glass as differences from the picture before, and the pushes down are made from the
+pushes along. `src/unpack.asm` adds 225 bytes that unpack it over itself, in 0.99 s. Both
+load as one block at CC09.
 
 ## How it is tested
 
@@ -192,23 +196,23 @@ arithmetic as the Z80.
 
 | Shoves up to | Largest push total (limit 127) | Density (limit 255) | Two balls in one place | Late |
 |---|---|---|---|---|
-| None: the scene | 61 | 22 | never | 0 |
-| 60 | 52 | 18 | never | 1 of 3,000 |
-| 120 | 76 | 27 | 2 updates | 31 |
-| 250 | 92 | 28 | 2 updates | 47 |
+| None: the scene | 64 | 23 | never | 0 |
+| 60 | 51 | 22 | never | 0 of 3,000 |
+| 120 | 66 | 25 | 2 updates | 0 |
+| 250 | 92 | 28 | 2 updates | 0 |
 
 The emulator is SkoolKit's simulator, which counts T-states and models contended
 memory.
 
 ## Known limits
 
-- While the glass tips there is almost no time to spare, so anything more to draw then
+- While the glass tips there is little time to spare, so anything more to draw then
   would need fewer balls or a plainer glass.
 - While it tips, the balls are simulated 12.5 times a second, and shown 25 times.
 - Every round is exactly the same, as nothing in it is random.
 - The balls are still moving a little when the glass starts to tip.
 - The balls overlap in the low corner of the tipped glass.
-- When shaken much harder than the scene does, some pictures are late.
+- About a fifth of each change is seen 0.02 s late, which can look like a slight tear.
 - The sloping sides are slightly stepped, as the pixels are large.
 - It looks like a glass of balls, not one body of water.
 
@@ -243,6 +247,10 @@ memory.
 - **Bounce:** the balls hop off the glass and drag less on each other. They used to stop
   dead. `baseline/bounce_before_after.gif` shows both.
 - **Faster loading:** the tape is packed, and takes 66 s, not 125. The scene is the same.
+- **Smoother tip:** the angle changes in every picture, not in every sixth one by 3
+  degrees, and the glass starts to tip gently. To make room, the glass is 80% of the
+  size, with 20 balls, not 24. The edge of the rim used to jump by up to 6 pixels at
+  each change. The tape takes 76 s. `baseline/smooth_before_after.gif` shows both.
 
 ## Files
 

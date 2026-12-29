@@ -47,7 +47,7 @@
 - Entry point: ORG 0x8000 (main.asm)
 
 - Output: SAVEBIN "builds/water-tank.bin", Image, High_End - Image, which
-  tools/tape/pack.py packs and src/unpack.asm unpacks at 0x5C00-0xE060
+  tools/tape/pack.py packs and src/unpack.asm unpacks at 0x5C00-0xF1FF
 
 - Interrupt mode: IM 2 (counts frames); an update every 2 frames, with HALT
 

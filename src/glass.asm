@@ -13,7 +13,8 @@
 ;================================================================
 RIM_LIST        EQU     0x40
 JOIN            EQU     16              ; lines between them to copy as well
-RIM_ROWS        EQU     4               ; rows of a rim that comes up
+; Fix: 4 rows left the bottom of the last rim on the screen
+RIM_ROWS        EQU     5               ; rows of a rim that comes up
 CLEAR_WORDS     EQU     (192 + HIDDEN) / 2      ; a whole column
 FILL_EXIT       EQU     Show_Rows + (WATER_END / 8) * ROW_CODE
 LOAD_A          EQU     0x3E            ; the code that starts a row
@@ -143,80 +144,61 @@ Add_Cells:
 Tip_Settings:
         LD      A, (Step)
         LD      E, A
-        LD      D, 0
-        LD      L, E
-        LD      H, D
-        ADD     HL, HL
-        ADD     HL, HL
-        PUSH    HL                      ; 4 * step
-        LD      BC, Rises
-        ADD     HL, BC
-        LD      A, (HL)
-        LD      (Turn_Up + 1), A        ; how far up the balls are
-        INC     HL
-        LD      A, (HL)
-        LD      (Lifted), A             ; and the glass, in this pose
-        INC     HL
-        LD      A, (HL)
-        LD      (Gone_Left), A          ; how far to the left
-        INC     HL
-        LD      A, (HL)
-        LD      (Tip_Columns + 1), A
-        LD      A, E                    ; from which edge places count
-        CP      GUARD_FROM
+        CP      GUARD_FROM              ; from which edge places count
         LD      A, HIGH Column_Page
         JR      C, .screen
         LD      A, HIGH Guard_Page
 .screen
         LD      (Turn_Page + 1), A
         LD      (Lines_Page + 1), A
-        LD      A, E
-        CP      SHIFT_FROM
-        CALL    Z, Lines_Shift
-        LD      A, E
-        OR      A
-        CALL    Z, Lines_Plain
-        POP     HL
-        SRL     H
-        RR      L
-        LD      BC, Spans_By_Step
-        ADD     HL, BC
-        LD      C, (HL)
-        INC     HL
-        LD      B, (HL)
-        LD      (Spans_Now), BC
-        LD      HL, Steps
-        ADD     HL, DE
-        LD      A, (HL)
-        RRCA
-        RRCA
-        RRCA
-        AND     31
-        LD      E, A                    ; E = pose
-        LD      L, A
-        LD      H, D
+        LD      L, E
+        LD      H, 0
         ADD     HL, HL
         ADD     HL, HL
         ADD     HL, HL
-        LD      BC, Poses
+        LD      BC, Tips
         ADD     HL, BC
         LD      C, (HL)
         INC     HL
         LD      B, (HL)
         INC     HL
         LD      (Strokes_Now), BC
-        LD      A, (Gone_Left)
+        LD      C, (HL)
+        INC     HL
+        LD      B, (HL)
+        INC     HL
+        LD      (Spans_Now), BC
+        LD      A, (HL)
+        INC     HL
+        LD      (Turn_Up + 1), A        ; how far up the balls are
+        LD      A, (HL)
+        INC     HL
+        LD      (Lifted), A             ; and the glass, since its list began
+        LD      B, (HL)                 ; B = how far to the left
+        INC     HL
+        LD      A, (HL)
+        LD      (Tip_Columns + 1), A
+        LD      A, E                    ; the balls: a pose for two pictures
+        SRL     A
+        LD      E, A
+        LD      L, A
+        LD      H, 0
+        ADD     HL, HL
+        ADD     HL, HL
+        LD      A, B
+        LD      BC, Poses
+        ADD     HL, BC
         LD      B, A
         LD      A, (HL)
+        INC     HL
         SUB     B
         LD      (Turn_Across + 1), A
-        INC     HL
         LD      A, (HL)                 ; what pulls the balls
+        INC     HL
         LD      (Tilt_Force + 1), A
-        INC     HL
         LD      A, (HL)
-        LD      (Fall_Force + 1), A
         INC     HL
+        LD      (Fall_Force + 1), A
         LD      A, (HL)                 ; balls whose pushes are worked out
         LD      (Push_First + 1), A     ; in the first of two pictures
         LD      (Push_Rest + 1), A
@@ -229,68 +211,40 @@ Tip_Settings:
         LD      (Cosine_Page + 1), A
         RET
 
-; Make the tables for a pose ahead of time, a quarter in some updates: its
-; sines, then its cosines. Steps has which. A = update, from HOLD before the tipping starts.
-; For n from 48 to 191 they hold n * sine; no place or line of a ball in
-; the glass is outside that
+; Make a table for the pose two pictures ahead: its sines, or in the second
+; picture its cosines. A = that picture. For n from TURN_FROM to TURN_END - 1
+; it holds n * sine; no place or line of a ball in the glass is outside that
 Make_Turns:
-        LD      E, A
-        LD      D, 0
-        LD      HL, Steps
-        ADD     HL, DE
-        LD      A, (HL)
-        BIT     2, A
-        RET     NZ                      ; nothing to do in this one
-        LD      C, A
-        AND     3
-        LD      B, A
-        LD      A, C
-        RRCA
-        AND     0x7C
-        OR      B
-        LD      C, A                    ; C = 4 * pose + quarter
-        AND     0xFE                    ; two bytes for each pair of quarters
-        LD      E, A
-        LD      D, 0
-        LD      HL, Turns
+        CP      2 * POSES
+        RET     NC
+        LD      L, A
+        LD      H, 0
+        ADD     HL, HL
+        LD      DE, Turns
         ADD     HL, DE
         LD      E, (HL)
         INC     HL
         LD      D, (HL)                 ; DE = sine * 256
-        LD      A, C                    ; two poses take turns
-        RRCA
-        AND     3
+        AND     3                       ; two poses take turns
         ADD     A, HIGH Turn_Pages
         LD      B, A
         LD      H, D
         LD      L, E
         ADD     HL, HL
-        BIT     0, C
-        JR      NZ, .second
-        ADD     HL, DE                  ; HL = 48 * DE
-        ADD     HL, HL
-        LD      C, 48
-        JR      .start
-.second
-        ADD     HL, HL                  ; HL = 120 * DE
         ADD     HL, HL
         ADD     HL, HL
-        OR      A
-        SBC     HL, DE
-        LD      C, 120
-.start
+        ADD     HL, DE
         ADD     HL, HL
         ADD     HL, HL
-        ADD     HL, HL
+        ADD     HL, HL                  ; HL = TURN_FROM * DE
+        ASSERT  TURN_FROM == 72 && (TURN_END - TURN_FROM) % 8 == 0
         LD      A, L                    ; + 1/2
         ADD     A, 128
         LD      L, A
-        JR      NC, .loop_start
+        JR      NC, .start
         INC     H
-.loop_start
-        LD      A, C
-        ADD     A, 72
-        LD      (.end + 1), A
+.start
+        LD      C, TURN_FROM
 .loop
         REPT    8
         LD      A, H
@@ -299,8 +253,7 @@ Make_Turns:
         INC     C
         ENDR
         LD      A, C
-.end
-        CP      0
+        CP      TURN_END
         JP      NZ, .loop
         RET
 
@@ -407,7 +360,7 @@ Turn_Next:
 FLAT_SIZE       EQU     9
 STEEP_SIZE      EQU     14
 
-        MACRO   STROKES code, flat, left, table, start, shift, plain
+        MACRO   STROKES code, flat, left, table
         EXX
         LD      A, (HL)                 ; how many
         INC     HL
@@ -415,31 +368,20 @@ STEEP_SIZE      EQU     14
         JP      Z, .none
         LD      IXL, A
 .stroke
-        IF !flat
-start:
-        JP      plain                   ; or shift, once it goes left
-shift:
-        ENDIF
-        LD      A, (HL)                 ; x
+        LD      D, (HL)                 ; x
         INC     HL
-        SUB     IXH
-        LD      D, A
-        LD      A, (HL)                 ; line
+        LD      E, (HL)                 ; line
         INC     HL
-        SUB     C                       ; it has risen since
-        JP      C, .off_shift
-        ADD     A, HIDDEN
-        LD      E, A
-        LD      B, (HL)                 ; length
+        PUSH    DE
+        LD      D, (HL)                 ; length
         INC     HL
-        LD      A, (HL)                 ; step
+        LD      E, (HL)                 ; step
         INC     HL
-        PUSH    BC
         PUSH    DE
         EXX
-        LD      E, A
-        POP     HL
         POP     BC
+        LD      E, C
+        POP     HL
         LD      A, H                    ; the code for its first pixel
         AND     7
         ADD     A, LOW table
@@ -452,58 +394,17 @@ shift:
         LD      H, D                    ; and the page of its column
         LD      H, (HL)
         LD      L, A
-        IF !flat
-        JR      .ready
-plain:
-        LD      D, (HL)                 ; page of its column
-        INC     HL
-        LD      A, (HL)                 ; line
-        INC     HL
-        SUB     C                       ; it has risen since
-        JP      C, .off
-        ADD     A, HIDDEN
-        LD      E, A
-        LD      B, (HL)                 ; length
-        INC     HL
-        LD      A, (HL)                 ; step
-        INC     HL
-        EX      AF, AF'
-        LD      A, (HL)                 ; the code for its first pixel
-        INC     HL
-        LD      (.go + 1), A
-        PUSH    BC
-        PUSH    DE
-        EXX
-        POP     HL
-        POP     BC
-        EX      AF, AF'
-        LD      E, A
-        ENDIF
-.ready
-        IF !flat
-        LD      A, L
-        SUB     HIDDEN - 1              ; not beyond the top of the screen
-        CP      B
-        JR      NC, .fits
-        LD      B, A
-.fits
-        ENDIF
         LD      A, 128
 .go
         JP      code
         IF flat
 .ups
 piece   DEFL    0
-        REPT    8                       ; up a line, unless it is the top
-        INC     L
-        DEC     L
-        JR      Z, .done
+        REPT    8
         DEC     L
         JP      code + piece * FLAT_SIZE + 6
 piece   DEFL    piece + 1
         ENDR
-.done
-        JP      .more
         ALIGN   128                     ; all of it in a page
 code:
 piece   DEFL    0
@@ -514,9 +415,9 @@ piece   DEFL    0
         SET     7 - piece, (HL)
         ENDIF
         ADD     A, E
-        JP      C, .ups + piece * 8
+        JP      C, .ups + piece * 4
         DEC     B
-        JR      Z, .more_near
+        JR      Z, .more
 piece   DEFL    piece + 1
         ENDR
         IF left
@@ -525,7 +426,6 @@ piece   DEFL    piece + 1
         INC     H
         ENDIF
         JP      code
-.more_near
         ELSE
         ALIGN   128                     ; all of it in a page
 code:
@@ -558,16 +458,6 @@ piece   DEFL    piece + 1
         EXX
         DEC     IXL
         JP      NZ, .stroke
-        JR      .none
-        IF !flat
-.off
-        INC     HL
-        ENDIF
-.off_shift
-        INC     HL
-        INC     HL
-        DEC     IXL
-        JP      NZ, .stroke
 .none
         EXX
         ENDM
@@ -575,66 +465,13 @@ piece   DEFL    piece + 1
 Tip_Lines:
         EXX
         LD      HL, (Strokes_Now)
-        LD      A, (Lifted)
-        LD      C, A
-        LD      A, (Gone_Left)
-        LD      IXH, A
         EXX
 Lines_Page:
-        LD      D, 0                    ; not C: the lines POP BC
-        STROKES Steep_Right, 0, 0, Pixels_0, Start_0, Shift_0, Plain_0
-        STROKES Steep_Left, 0, 1, Pixels_1, Start_1, Shift_1, Plain_1
-        STROKES Flat_Right, 1, 0, Pixels_2, none, none, none
-        STROKES Flat_Left, 1, 1, Pixels_3, none, none, none
-
-; Flat lines of a glass that only rises: runs of bytes, down a column
-        EXX
-        LD      A, (HL)                 ; how many
-        INC     HL
-        OR      A
-        RET     Z
-        LD      IXL, A
-.run
-        LD      D, (HL)                 ; page of the column
-        INC     HL
-        LD      A, (HL)                 ; line
-        INC     HL
-        LD      B, (HL)                 ; length
-        INC     HL
-        SUB     C                       ; it has risen since
-        JR      C, .skip
-        LD      E, A
-.byte
-        LD      A, (DE)
-        OR      (HL)
-        LD      (DE), A
-        INC     HL
-        INC     E
-        DJNZ    .byte
-        DEC     IXL
-        JR      NZ, .run
-        RET
-.skip
-        INC     HL
-        DJNZ    .skip
-        DEC     IXL
-        JR      NZ, .run
-        RET
-
-; Choose how the data of the lines are read. While the glass only rises,
-; they have the page of a line's first column, and the code for its first
-; pixel. Once it goes left as well, they have its place across
-Lines_Plain:
-        LD      HL, Plain_0
-        LD      (Start_0 + 1), HL
-        LD      HL, Plain_1
-        LD      (Start_1 + 1), HL
-        RET
-Lines_Shift:
-        LD      HL, Shift_0
-        LD      (Start_0 + 1), HL
-        LD      HL, Shift_1
-        LD      (Start_1 + 1), HL
+        LD      D, 0                    ; page of the list of columns
+        STROKES Steep_Right, 0, 0, Pixels_0
+        STROKES Steep_Left, 0, 1, Pixels_1
+        STROKES Flat_Right, 1, 0, Pixels_2
+        STROKES Flat_Left, 1, 1, Pixels_3
         RET
 
 ; Set the lines used in each column by the glass, in Tops and Lows. HL =
@@ -984,10 +821,10 @@ Set_Below:                              ; HL = list, A = place in it
         ADD     HL, BC
         LD      B, (HL)                 ; B = lines below its place
         LD      A, B
-        RRCA                            ; its row, two hidden ones and an
-        RRCA                            ; empty one; two bytes for each in
+        RRCA                            ; its row, and those above the
+        RRCA                            ; picture; two bytes for each in
         AND     0x3E                    ; Copy_List
-        ADD     A, 6
+        ADD     A, ART_LINE / 4
         LD      (Rise_Row + 1), A
         LD      A, B
         NEG

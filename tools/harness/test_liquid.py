@@ -78,7 +78,10 @@ def glass_data(zx, sym):
     An interrupt while SP reads data could damage it, and Show changes its
     own code but must put it back.
     """
-    out = zx.mem[sym['Glass_High']:sym['High_End']]
+    out = zx.mem[sym['Glass_High']:sym['Tops']]
+    for page in range(sym['Drops'], sym['High_End'], 256):  # in the gaps
+        out += zx.mem[page + 0x20:page + 0x80]
+        out += zx.mem[page + 0xA0:page + 0x100]
     out += zx.mem[sym['Spans']:sym['Spans_End']]
     for col in range(sym['ART_COLUMNS']):
         start = sym['Art'] + col * 256 + sym['ART_LINE']
