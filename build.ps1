@@ -55,14 +55,14 @@ Invoke-Step 'Compare with the Python model' $python @(
     'tools/harness/test_liquid.py', 'builds/water-tank.bin',
     'builds/water-tank.sym', "$updates", 'builds/water-tank_frames.bin',
     'builds/water-tank_times.json')
-Invoke-Step 'Tape' '.\bin2tap.exe' @('-a', '32768', '-r', '32768', '-c', '32767',
+Invoke-Step 'Tape' '.\bin2tap.exe' @('-a', '28672', '-r', '32768', '-c', '28671',
     '-b', '-n', 'water-tank', '-o', 'builds/water-tank.tap',
     'builds/water-tank.bin')
 Write-Host '== Shake the balls, load the tape and watch it, make the pictures'
 $program = 'builds/water-tank.bin', 'builds/water-tank.sym'
 $jobs = @()
 $files = @()
-foreach ($shove in 60, 120, 250) {      # the tank itself pushes with 22
+foreach ($shove in 60, 120, 250) {      # the glass itself pushes with 22
     $files += "shaking$shove"
     $jobs += Start-Step "shaking$shove" $python (
         @('tools/harness/test_shaking.py') + $program + '3000', "$shove", "$shove")

@@ -36,7 +36,7 @@ def tape_seconds(tape):
     return total / CLOCK
 
 
-def load_tape(tape, program, start):
+def load_tape(tape, program, origin, start):
     """Return a Spectrum that has just loaded the tape."""
     home = os.getcwd()
     with tempfile.TemporaryDirectory() as folder:
@@ -48,7 +48,7 @@ def load_tape(tape, program, start):
             state = Snapshot.get('tank.z80')
         finally:
             os.chdir(home)
-    zx = Spectrum(program, start, start)
+    zx = Spectrum(program, origin, start)
     memory = list(zx.mem[:16384]) + list(state.ram(-1))
     zx.cpu = CCMIOSimulator(
         memory, {'PC': state.pc, 'SP': state.sp, 'I': state.i,
@@ -56,7 +56,7 @@ def load_tape(tape, program, start):
         {'iff': state.iff1, 'im': state.im, 'tstates': state.tstates})
     zx.mem, zx.reg = zx.cpu.memory, zx.cpu.registers
     code = Path(program).read_bytes()
-    if bytes(zx.mem[start:start + len(code)]) != code:
+    if bytes(zx.mem[origin:origin + len(code)]) != code:
         sys.exit('FAIL: the tape did not load correctly')
     return zx
 
@@ -65,7 +65,7 @@ def main():
     """test_tape.py tape program.bin symbols frames"""
     tape = Path(sys.argv[1])
     sym = read_symbols(sys.argv[3])
-    zx = load_tape(tape, sys.argv[2], sym['Start'])
+    zx = load_tape(tape, sys.argv[2], sym['Low_Start'], sym['Start'])
     begin = zx.time
     film = Path(sys.argv[4]).read_bytes()
     count = len(film) // RECORD

@@ -10,8 +10,8 @@ bytes of 1/16 pixel. The Z80 must reproduce every value exactly.
 """
 import math
 
-COUNT = 36
-ACROSS = 5                              # balls in a row of the first block
+COUNT = 30
+ACROSS = 4                              # balls in a row of the first block
 REACH = 16                              # balls closer than this interact
 BALL = """
 ....####....
@@ -29,11 +29,15 @@ BALL = """
 """.split()
 SIZE = len(BALL)
 
-WALL_1, WALL_2, WALL_TOP = 46, 200, 24  # glass, 2 pixels thick, in mid-screen
-LAST_ROW = 20                           # screen row at the bottom of the tank
-WATER_END = (LAST_ROW + 1) * 8          # first line below the balls
-LEFT, RIGHT = WALL_1 + 2, WALL_2 - SIZE         # limits for places
-CEILING, FLOOR = WALL_TOP, WATER_END - SIZE
+# The tumbler, seen a little from above. It is wider at the rim, and its
+# floor curves. Lengths are in pixels, and lines count from the top.
+MIDDLE = 128                            # when it is half way
+RIM, EDGE = 18, 160                     # line of the rim; of the floor's ends
+RIM_RADIUS, FLOOR_RADIUS = 70, 55       # inside the glass
+RIM_DIP, FLOOR_DIP = 7, 7               # how much the curves dip in front
+THICK, BASE = 4, 11                     # glass at the sides, and below
+CEILING = 32                            # balls stay below the rim's front
+WATER_END = 168                         # first line below the balls
 
 GRAVITY = 24                            # 0.09 pixels per update squared
 TOP_SPEED = 3                           # pixels per update; seen: 2.5
@@ -44,8 +48,9 @@ STIFFNESS, NEAR, REST = 1.0, 12.0, 1.0
 FORCE = 2.0                             # overall strength of the pushes
 MOST = 32                               # largest push of one ball on another
 PULL, STEP = 0.3, 0.35                  # weakest pressure; one level
+MOST_LEVEL = 3                          # so two add up to less than 8
 TOUCHING = 16                           # density from a touching ball
-GLASS = 0x47                            # bright white, for balls and glass
+WHITE = 0x47                            # bright, for balls and glass
 
 
 def s8(v):
@@ -76,17 +81,93 @@ def _push(level, along, across):
 
 
 # Tables indexed by |dy| * 16 + dx.
-PUSH_X = [[_push(n, i & 15, i >> 4) for i in range(256)] for n in range(16)]
-PUSH_Y = [[_push(n, i >> 4, i & 15) for i in range(256)] for n in range(16)]
+PUSH_X = [[_push(n, i & 15, i >> 4) for i in range(256)] for n in range(8)]
+PUSH_Y = [[_push(n, i >> 4, i & 15) for i in range(256)] for n in range(8)]
 WEIGHT = [math.floor(TOUCHING * nearness(i & 15, i >> 4) ** 2 + 0.5)
           for i in range(256)]
-LEVEL = [max(0, min(7, math.floor(
+LEVEL = [max(0, min(MOST_LEVEL, math.floor(
     (max(-PULL, STIFFNESS * (n / TOUCHING - REST)) + PULL) / STEP + 0.5)))
     for n in range(256)]
-# How far the tank is from the middle, by phase; even, so that a wall
-# never lies across two bytes. It starts at the left.
+# How far the glass is from the middle, by phase; even, so that the glass
+# has only four ways to lie across bytes. It starts at the left.
 SWAYS = [2 * math.floor(-SWAY / 2 * math.cos(n * math.pi / 128) + 0.5)
          for n in range(256)]
+
+
+def radius(line):
+    """Return the radius inside the glass at a line."""
+    up = max(0, min(1, (EDGE - line) / (EDGE - RIM)))
+    return FLOOR_RADIUS + (RIM_RADIUS - FLOOR_RADIUS) * up
+
+
+def _sides(top):
+    """Return the limits across for a ball whose top is at a line."""
+    room = min(radius(top + 2), radius(top + SIZE - 2))
+    return math.ceil(MIDDLE - room), math.floor(MIDDLE + room) - SIZE
+
+
+def _floor(left):
+    """Return the lowest line for the top of a ball at a place across."""
+    out = min(1, abs(left + SIZE / 2 - MIDDLE) / FLOOR_RADIUS)
+    return int(EDGE + FLOOR_DIP * math.sqrt(1 - out * out)) - SIZE
+
+
+LEFT = [_sides(top)[0] for top in range(256)]   # by the line of the ball
+RIGHT = [_sides(top)[1] for top in range(256)]
+FLOOR = [_floor(left) for left in range(256)]   # by its place across
+
+
+def glass():
+    """Return the pixels of the tumbler, as (x, line), half way along."""
+    pixels = set()
+
+    def arc(across, dip, line, lower=True, first=0.0, last=1.0):
+        """Draw the front or back of an oval, or part of it."""
+        for i in range(int(first * 720), int(last * 720) + 1):
+            turn = math.pi * i / 720
+            pixels.add((round(MIDDLE - 0.5 - (across - 0.5) * math.cos(turn)),
+                        round(line + (dip if lower else -dip)
+                              * math.sin(turn))))
+
+    def side(sign, out, first, last):
+        """Draw a line down one side, that far outside the inner face."""
+        for line in range(first, last + 1):
+            pixels.add((round(MIDDLE - 0.5
+                              + sign * (radius(line) + out - 0.5)), line))
+
+    for lower in (False, True):         # the rim: outer and inner edge
+        arc(RIM_RADIUS + THICK, RIM_DIP + 2, RIM, lower)
+        arc(RIM_RADIUS, RIM_DIP, RIM, lower)
+    for sign in (-1, 1):
+        side(sign, THICK, RIM, EDGE + BASE)
+        side(sign, 0, RIM, EDGE)
+    for line in (0, 1):                 # the floor, and under the base
+        arc(FLOOR_RADIUS, FLOOR_DIP, EDGE + line)
+        arc(FLOOR_RADIUS + THICK, FLOOR_DIP + 2, EDGE + BASE + line)
+    inside = FLOOR_RADIUS - 3           # light caught in the base,
+    arc(inside, FLOOR_DIP, EDGE + 5, first=0.10, last=0.38)
+    arc(inside, FLOOR_DIP, EDGE + 6, first=0.14, last=0.30)
+    arc(inside, FLOOR_DIP, EDGE + 5, first=0.72, last=0.86)
+    for out in (1.5, 2.5):              # in the sides,
+        side(-1, out, RIM + 14, RIM + 70)
+        side(1, out, EDGE - 56, EDGE - 14)
+    for out in (-9, -10, -11):          # and long reflections in front
+        side(-1, out, RIM + 24, RIM + 66)
+    side(-1, -10, RIM + 72, RIM + 80)
+    side(-1, -14, RIM + 24, RIM + 58)
+    side(1, -9, RIM + 24, RIM + 50)
+    return pixels
+
+
+GLASS = glass()
+
+
+def glass_lines(offset):
+    """Return the tumbler as 192 numbers of 256 bits, one per line."""
+    lines = [0] * 192
+    for x, line in GLASS:
+        lines[line] |= 1 << 255 - x - offset
+    return lines
 
 
 class Particle:
@@ -98,19 +179,19 @@ class Particle:
 
 
 def start_particles():
-    """Return a tall block of balls, held at the left, sorted by x."""
+    """Return a tall block of balls at the left, sorted by x."""
     drops = []
     for i in range(COUNT):
         row, col = divmod(i, ACROSS)
-        x = LEFT + 2 + (SIZE + 1) * col + 4 * (row % 2)
-        y = FLOOR - 1 - SIZE * row
+        x = MIDDLE - FLOOR_RADIUS + 3 + (SIZE + 1) * col + 4 * (row % 2)
+        y = EDGE - SIZE - 1 - SIZE * row
         drops.append(Particle(x * 256, y * 256))
     drops.sort(key=lambda p: p.x >> 8)
     return drops
 
 
 class Liquid:
-    """The whole tank."""
+    """The whole tumbler."""
 
     def __init__(self):
         self.drops = start_particles()
@@ -158,7 +239,7 @@ class Liquid:
         """One update. A test can shove the balls along itself."""
         self.sort()
         px, py, density = self.forces()
-        # The tank slides like a weight on a spring. In the tank, that is
+        # The glass slides like a weight on a spring. In the glass, that is
         # felt as a force that follows its distance from the middle.
         push = 0
         if self.time >= SLIDE_AT:
@@ -168,13 +249,16 @@ class Liquid:
             push = shove
         for n, p in enumerate(self.drops):
             p.level = LEVEL[density[n]]
-            p.vx, p.x = self.slide(p.vx, p.x, px[n], push, LEFT, RIGHT)
-            p.vy, p.y = self.slide(p.vy, p.y, py[n], GRAVITY, CEILING, FLOOR)
+            line = p.y >> 8
+            p.vx, p.x = self.slide(p.vx, p.x, px[n], push,
+                                   LEFT[line], RIGHT[line])
+            p.vy, p.y = self.slide(p.vy, p.y, py[n], GRAVITY,
+                                   CEILING, FLOOR[p.x >> 8])
         self.time += 1
 
     @staticmethod
     def slide(speed, place, push, force, low, high):
-        """Move along one axis; hitting a wall stops the ball."""
+        """Move along one axis; hitting the glass stops the ball."""
         speed = s16(speed + 16 * push + force)
         speed = s16(speed - 4 * (speed >> 8))
         if speed >> 8 >= TOP_SPEED:
@@ -191,21 +275,14 @@ class Liquid:
 
 def draw(liquid):
     """Return the display file and colours for one frame."""
-    lines = [0] * 192                   # 256-bit numbers, one per line
+    lines = glass_lines(liquid.offset)
     for p in liquid.drops:              # where balls overlap, both show
         x, y = (p.x >> 8) + liquid.offset, p.y >> 8
         for dy, row in enumerate(BALL):
             bits = int(row.replace('.', '0').replace('#', '1'), 2)
             lines[y + dy] |= bits << 256 - SIZE - x
-    walls = WALL_1 + liquid.offset, WALL_2 + liquid.offset
-    for y in range(WALL_TOP, WATER_END):
-        for wall in walls:
-            lines[y] |= 3 << 254 - wall
-    width = walls[1] + 2 - walls[0]
-    for y in (WATER_END, WATER_END + 1):
-        lines[y] = ((1 << width) - 1) << 256 - walls[0] - width
     screen = bytearray(6144)
     for y, line in enumerate(lines):
         start = (y & 0xC0) << 5 | (y & 7) << 8 | (y & 0x38) << 2
         screen[start:start + 32] = line.to_bytes(32, 'big')
-    return bytes(screen) + bytes((GLASS,)) * 768
+    return bytes(screen) + bytes((WHITE,)) * 768

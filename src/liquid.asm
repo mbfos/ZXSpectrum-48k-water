@@ -1,5 +1,5 @@
 ;================================================================
-; Liquid - balls that push and drag on each other, in a glass tank
+; Liquid - balls that push and drag on each other, in a tumbler
 ;
 ; tools/liquid/liquid_model.py is the reference; this must match it
 ; exactly. One-pass double density relaxation (Clavet et al. 2005).
@@ -34,7 +34,7 @@ Liquid_Init:
         DJNZ    .level
         LD      HL, Tops + HIGH Buffer  ; nothing drawn yet
         LD      DE, Tops_Were + HIGH Buffer
-        LD      A, WATER_END
+        LD      A, FLOOR_LINE           ; the floor is always drawn
         LD      B, 32
 .top
         LD      (HL), A
@@ -81,40 +81,24 @@ Liquid_Init:
         JR      NZ, .place
         LD      HL, 0
         LD      (Time), HL
-        LD      A, (Sways)              ; the tank waits at the left
+        LD      A, (Sways)              ; the glass waits at the left
         LD      (Offset), A
-        ADD     A, WALL_1
-        RRCA
-        RRCA
-        RRCA
-        AND     31
-        LD      (Glass_1_Was), A
-        LD      A, (Sways)
-        ADD     A, WALL_2
-        RRCA
-        RRCA
-        RRCA
-        AND     31
-        LD      (Glass_2_Was), A
-        LD      B, A                    ; the bottom, between the walls
-        LD      A, (Glass_1_Was)
-        LD      C, A
-        LD      A, B
-        SUB     C
-        DEC     A
-        LD      B, A
-        LD      HL, 0x5000 + ((LAST_ROW + 1) & 7) * 32 + 1
-        LD      A, L
-        ADD     A, C
-        LD      L, A
-.bottom
-        LD      (HL), 255
-        INC     H
-        LD      (HL), 255
-        DEC     H
-        INC     L
-        DJNZ    .bottom
-        RET
+        LD      (Offset_Was), A
+        CALL    Draw_Glass              ; draw all of it now, as the first
+        CALL    Move_Glass              ; update has no time to spare
+        LD      HL, Glass_Fixed         ; and what no move changes
+.fixed
+        LD      E, (HL)
+        INC     HL
+        LD      D, (HL)
+        INC     HL
+        LD      A, D
+        OR      A
+        RET     Z
+        LD      A, (HL)
+        INC     HL
+        LD      (DE), A
+        JR      .fixed
 
 ; Fill two pages at HL with 16 * n + BC, for n as a signed byte
 Make_Times:
@@ -251,7 +235,7 @@ Sort_Drops:
         ADD     A, IXL
         LD      (HL), A
         INC     H                       ; Drop_VY7
-        SET     4, D                    ; Push_Y is 16 pages on
+        SET     3, D                    ; Push_Y is 8 pages on
         LD      A, (DE)
         IF up
         ADD     A, (HL)
@@ -359,8 +343,23 @@ Up_Pair:
 ; Move_Drops - apply pushes, gravity and the slide, then move
 ;----------------------------------------------------------------
 ; Slide ball L along one axis. times = table of 16 * push, plus gravity
-; if down; sideways = 1 to add the push of the tank
-        MACRO   SLIDE push, times, low, speed, place, small, first, last, sideways
+; if down; sideways = 1 to add the push of the glass. The glass slopes
+; and its floor curves, so the limits depend on where the ball is
+        MACRO   SLIDE push, times, low, speed, place, small, sideways
+        IF sideways                     ; look up the sides at its line
+        LD      H, HIGH Drop_Y
+        LD      C, (HL)
+        LD      B, HIGH Left_Limit
+        LD      A, (BC)
+        LD      (.first + 1), A
+        INC     B                       ; Right_Limit
+        ELSE                            ; and the floor at its place across
+        LD      H, HIGH Drop_X
+        LD      C, (HL)
+        LD      B, HIGH Floor_Limit
+        ENDIF
+        LD      A, (BC)
+        LD      (.last + 1), A
         LD      H, HIGH push
         LD      C, (HL)
         LD      (HL), 0
@@ -405,11 +404,13 @@ Tilt_Force:
         LD      H, HIGH place
         LD      A, (HL)
         ADC     A, D
-        LD      C, A
-        SUB     first
-        CP      last - first
-        JR      NC, .outside
-        LD      (HL), C
+.first
+        CP      CEILING
+        JR      C, .too_low
+.last
+        CP      0
+        JR      NC, .too_high
+        LD      (HL), A
 .placed
         LD      H, HIGH speed
         LD      (HL), E
@@ -428,13 +429,11 @@ Tilt_Force:
         JR      Z, .speed_ok
         LD      DE, -TOP_SPEED * 256
         JR      .speed_ok
-.outside                                ; stop at the wall
-        ASSERT  first >= TOP_SPEED + 1 && last + TOP_SPEED < 256
-        LD      A, C
-        CP      first
-        LD      A, first
-        JR      C, .stop
-        LD      A, last
+.too_low                                ; stop at the glass
+        LD      A, (.first + 1)
+        JR      .stop
+.too_high
+        LD      A, (.last + 1)
 .stop
         LD      (HL), A
         LD      DE, 0
@@ -445,7 +444,7 @@ Tilt_Force:
         ENDM
 
 Move_Drops:
-        LD      DE, 0                   ; no push until the tank slides
+        LD      DE, 0                   ; no push until the glass slides
         LD      HL, (Time)
         LD      BC, -SLIDE_AT
         ADD     HL, BC
@@ -462,15 +461,15 @@ Move_Drops:
         LD      (Tilt_Force + 1), DE
         LD      L, COUNT - 1
 Move_One:                               ; along, then down
-        SLIDE   Drop_PX, Times_Low, Drop_XL, Drop_VX, Drop_X, Drop_VX7, LEFT, RIGHT, 1
+        SLIDE   Drop_PX, Times_Low, Drop_XL, Drop_VX, Drop_X, Drop_VX7, 1
 Move_Down:
-        SLIDE   Drop_PY, Falls_Low, Drop_YL, Drop_VY, Drop_Y, Drop_VY7, CEILING, FLOOR, 0
+        SLIDE   Drop_PY, Falls_Low, Drop_YL, Drop_VY, Drop_Y, Drop_VY7, 0
         DEC     L
         JP      P, Move_One
         RET
 
 ;================================================================
-; Liquid_Draw - draw the balls and the wet parts of the walls
+; Liquid_Draw - draw the balls, and the glass around them
 ;
 ; The buffer holds one page per screen column, one byte per line, so
 ; INC L moves down a line and INC H moves right a column. Tops has the
@@ -504,104 +503,152 @@ Liquid_Draw:
         DEC     C
         JP      P, .drop
 
+Draw_Glass:
+; The glass: find the settings for its place, then add the parts that are
+; level with balls to the buffer
         LD      A, (Offset)
-        ADD     A, WALL_1
-        LD      HL, Glass_1
-        CALL    Wall
-        LD      A, (Offset)
-        ADD     A, WALL_2
-        LD      HL, Glass_2
-
-; A wall at pixel A. HL = where to keep its column; its pixels are kept
-; four bytes on. Add it to the buffer where there are balls beside it
-Wall:
-        LD      B, A
+        ADD     A, SWAY
+        LD      C, A
+        AND     6                       ; which of the four
+        LD      L, A
+        LD      H, HIGH Glass_List
+        LD      A, (HL)
+        INC     L
+        LD      H, (HL)
+        LD      L, A
+        LD      (Glass_Now), HL
+        PUSH    HL
+        POP     IX
+        LD      A, C
         RRCA
         RRCA
         RRCA
         AND     31
-        LD      (HL), A
-        LD      DE, 4
-        ADD     HL, DE
-        LD      E, A                    ; E = column
-        LD      A, B
-        RRCA
-        AND     3
-        ADD     A, LOW Two_Pixels
-        LD      C, A
-        LD      B, HIGH Two_Pixels
-        LD      A, (BC)
-        LD      (HL), A
-        LD      C, A                    ; C = the wall's two pixels
-        LD      A, E
+        LD      (Column), A
         ADD     A, HIGH Buffer
+        LD      (Column_1), A
+        LD      B, A
+        LD      L, (IX + GLASS_FLOOR)
+        LD      H, (IX + GLASS_FLOOR + 1)
+        CALL    Jump_HL
+        LD      A, (IX + GLASS_COLUMNS)
+        LD      (Columns_Left), A
+        LD      DE, GLASS_SIZE
+        ADD     IX, DE
+
+; A column of the sides. Up to the highest ball in it, now or last time,
+; the glass goes into the buffer with the balls. The rest stays as it is,
+; or if the glass has moved, goes straight to the screen
+Wet_Side:
+        LD      A, (Column_1)
+        ADD     A, (IX + SIDE_COLUMN)
+        LD      C, A                    ; C = page of the buffer
         LD      L, A
         LD      H, HIGH Tops
-        LD      E, (HL)
-        LD      H, L
-        LD      L, E
-        LD      A, WATER_END
-        SUB     E
-        RET     Z                       ; it is dry
-        RRCA
-        RRCA
-        RRCA
-        LD      B, A
-.cell
-        REPT    8
         LD      A, (HL)
-        OR      C
+        LD      H, HIGH Tops_Were
+        CP      (HL)
+        JR      C, .higher
+        LD      A, (HL)
+.higher
+        LD      B, A
+        LD      A, (IX + SIDE_LOW)
+        LD      L, A
+        SUB     B
+        JR      NC, .some
+        XOR     A
+.some
+        RRCA                            ; cells up to there
+        RRCA
+        RRCA
+        CP      (IX + SIDE_COUNT)
+        JR      C, .fits
+        LD      A, (IX + SIDE_COUNT)
+.fits
+        LD      (IX + SIDE_WET), A
+        OR      A
+        JR      Z, .next
+        LD      B, A                    ; B = cells
+        LD      (.stack + 1), SP
+        LD      A, L
+        LD      L, (IX + SIDE_CELLS)
+        LD      H, (IX + SIDE_CELLS + 1)
+        DEC     HL                      ; DE = the word before the first: see
+        LD      D, (HL)                 ; Show
+        DEC     HL
+        LD      E, (HL)
+        INC     HL
+        INC     HL
+        LD      SP, HL
+        LD      H, C
+.cell
+        SUB     8                       ; A = its top line
+        LD      L, A
+        LD      C, A
+        REPT    4
+        POP     DE
+        LD      A, (HL)
+        OR      E
+        LD      (HL), A
+        INC     L
+        LD      A, (HL)
+        OR      D
         LD      (HL), A
         INC     L
         ENDR
+        LD      A, C
         DJNZ    .cell
+.stack
+        LD      SP, 0
+.next
+        LD      DE, SIDE_SIZE
+        ADD     IX, DE
+        LD      HL, Columns_Left
+        DEC     (HL)
+        JR      NZ, Wet_Side
         RET
+
+Jump_HL:
+        JP      (HL)
 
 ;================================================================
 ; Show - copy the buffer to the screen and clear it
 ;
-; The dry glass goes straight to the screen. Then each column is copied
-; from the first line used, now or last time, down to the floor. POP
-; reads two lines at once, and PUSH clears them.
+; If the glass has moved, first draw what is not in the buffer. Then each
+; column is copied from the first line used, now or last time, down to the
+; floor. POP reads two lines at once, and PUSH clears them.
 ;
 ; An interrupt pushes on to the buffer too. It puts DE back there, so DE
 ; must always hold the word just above the one to be read. Above a column
 ; all is zero.
 ;================================================================
 Show:
-        LD      HL, (Glass_1)           ; L = left column, H = right
-        LD      DE, (Glass_1_Was)
-        LD      (Glass_1_Was), HL
-        PUSH    HL
-        PUSH    DE
-        LD      A, L
-        CP      E
-        CALL    NZ, Wall_Left
-        LD      A, H
-        CP      D
-        LD      E, D
-        CALL    NZ, Wall_Left
-        CALL    Base
-        LD      A, (Glass_1)
-        LD      HL, Bits_1
-        CALL    Dry_Wall
-        LD      A, (Glass_2)
-        LD      HL, Bits_2
-        CALL    Dry_Wall
-        POP     DE
-        POP     HL
-        LD      A, H                    ; the last column to copy
-        CP      D
-        JR      NC, .last
-        LD      A, D
-.last
-        INC     A
+        LD      A, (Offset)
+        LD      HL, Offset_Was
+        CP      (HL)
+        LD      (HL), A
+        CALL    NZ, Move_Glass
+        JR      Show_Buffer
+
+; Draw the parts of the glass that are not in the buffer
+Move_Glass:
+        LD      IX, (Glass_Now)
+        LD      A, (Column)
+        LD      C, A
+        LD      DE, 0xFF00              ; the code needs these
+        LD      L, (IX + GLASS_ENDS)
+        LD      H, (IX + GLASS_ENDS + 1)
+        CALL    Jump_HL
+        JP      Dry_Sides
+
+Show_Buffer:
+        LD      IX, (Glass_Now)
+        LD      A, (Column)
+        LD      C, A
+        ADD     A, (IX + GLASS_LAST)
         LD      (Show_End + 1), A
-        LD      A, L
-        CP      E
-        JR      C, .first
-        LD      A, E
-.first
+        LD      A, C
+        ADD     A, (IX + GLASS_FIRST)
         LD      C, A                    ; C = column
         LD      (Show_Stack + 1), SP
         LD      DE, 0
@@ -611,7 +658,7 @@ Show_Column:
         LD      L, A
         LD      H, HIGH Tops
         LD      A, (HL)
-        LD      (HL), WATER_END         ; ready for the next picture
+        LD      (HL), FLOOR_LINE        ; ready for the next picture
         LD      H, HIGH Tops_Were
         LD      B, (HL)
         LD      (HL), A
@@ -619,15 +666,13 @@ Show_Column:
         JR      C, .higher
         LD      A, B
 .higher
-        CP      WATER_END
-        JP      Z, Show_Next
         LD      H, L
         LD      L, A
         LD      SP, HL
         RRCA                            ; where to enter Clear_Lines
         LD      (Show_Clear + 1), A
         RRCA
-        ADD     A, LOW Copy_List - WALL_TOP / 4
+        ADD     A, LOW Copy_List - CEILING / 4
         LD      L, A
         LD      H, HIGH Copy_List
         LD      A, (HL)
@@ -637,10 +682,10 @@ Show_Column:
         JP      (HL)
 
 ROW_CODE        EQU     25              ; bytes of code for a row
-; Copy the cells of rows WALL_TOP / 8 to LAST_ROW in column C
-row     DEFL    WALL_TOP / 8
+; Copy the cells of rows TOP_ROW to the floor in column C
+row     DEFL    TOP_ROW
 Show_Rows:
-        REPT    LAST_ROW + 1 - WALL_TOP / 8
+        REPT    WATER_END / 8 - TOP_ROW
         LD      A, (row & 7) * 32
         OR      C
         LD      L, A
@@ -658,7 +703,7 @@ Show_Rows:
         LD      (HL), D
 row     DEFL    row + 1
         ENDR
-        ASSERT  $ - Show_Rows == (LAST_ROW + 1 - WALL_TOP / 8) * ROW_CODE
+        ASSERT  $ - Show_Rows == (WATER_END / 8 - TOP_ROW) * ROW_CODE
         LD      DE, 0
 Show_Clear:
         JP      Clear_Lines
@@ -672,123 +717,92 @@ Show_Stack:
         LD      SP, 0
         RET
 
-; The wall has left column E: Show will blank it from the top down.
-; Clobbers A, B
-Wall_Left:
-        PUSH    HL
-        LD      A, E
-        ADD     A, HIGH Buffer
-        LD      L, A
-        LD      H, HIGH Tops_Were
-        LD      (HL), WALL_TOP
-        POP     HL
-        RET
-
-; The bottom of the tank. A wall moves by a column at most, so it is
-; enough to blank the cell outside each end and fill the one inside. All
-; between them was drawn at the start
-Base:
-        LD      A, (Glass_1)
-        LD      B, A
-        LD      A, (Glass_2)
-        LD      C, A
-        LD      HL, 0x5000 + ((LAST_ROW + 1) & 7) * 32
-        LD      A, B                    ; the cells outside each end
-        DEC     A
-        CALL    .blank
+; Draw the cells of the sides that are above the balls in their column, and
+; so not in the buffer. IX = settings of the glass, C = its column
+Dry_Sides:
+        LD      A, (IX + GLASS_COLUMNS)
+        LD      (Columns_Left), A
         LD      A, C
-        INC     A
-        CALL    .blank
-        LD      A, B
-        ADD     A, L
-        LD      L, A
-        LD      A, (Offset)
-        ADD     A, WALL_1
-        LD      DE, From_Here
-        CALL    Mask_Of
-        CALL    .store
-        LD      A, 255                  ; the end may have been here
-        CALL    .store
-        LD      A, C                    ; the same at the right
-        SUB     B
-        SUB     3
-        ADD     A, L
-        LD      L, A
-        LD      A, 255
-        CALL    .store
-        LD      A, (Offset)
-        ADD     A, WALL_2
-        LD      DE, To_Here
-        CALL    Mask_Of
-.store
-        LD      (HL), A
-        INC     H
-        LD      (HL), A
-        DEC     H
-        INC     L
-        RET
-.blank
-        LD      E, A
-        CP      32
-        RET     NC
-        LD      A, L
-        PUSH    HL
-        ADD     A, E
-        LD      L, A
-        XOR     A
-        CALL    .store
-        POP     HL
-        RET
-
-; A = the mask for pixel A (always even) in the four at DE
-Mask_Of:
-        RRCA
-        AND     3
-        ADD     A, E
-        LD      E, A
-        LD      A, (DE)
-        RET
-
-; Draw the wall in column A down to the first ball beside it. HL = where
-; its pixels are. Show will copy it from there down
-Dry_Wall:
-        LD      C, (HL)
-        LD      E, A
-        ADD     A, HIGH Buffer
-        LD      L, A
-        LD      H, HIGH Tops_Were
-        LD      (HL), WATER_END
-        LD      H, HIGH Tops
-        LD      A, (HL)
-        SUB     WALL_TOP
-        RET     Z
-        RRCA
-        RRCA
-        RRCA
-        LD      B, A
-        LD      HL, 0x4000 + WALL_TOP * 4
+        LD      (.across + 1), A
+        LD      DE, GLASS_SIZE
+        ADD     IX, DE
+.column
+        LD      E, (IX + SIDE_WET)
+        LD      A, (IX + SIDE_COUNT)
+        SUB     E
+        JR      Z, .next
+        LD      C, A                    ; C = cells to draw
         LD      D, 0
+        LD      H, D                    ; skip 8 bytes for each wet one
+        LD      L, E
+        ADD     HL, HL
+        ADD     HL, HL
+        ADD     HL, HL
+        LD      A, (IX + SIDE_LOW)      ; the line to start from
+        SUB     L
+        SUB     8
+        LD      E, (IX + SIDE_CELLS)
+        LD      D, (IX + SIDE_CELLS + 1)
         ADD     HL, DE
-        LD      DE, 32
-.cell
-        REPT    7
-        LD      (HL), C
+        LD      (.stack + 1), SP
+        DEC     HL                      ; DE = the word before the first
+        LD      D, (HL)
+        DEC     HL
+        LD      E, (HL)
+        INC     HL
+        INC     HL
+        LD      SP, HL
+        LD      H, A                    ; HL = address of the line
+        AND     0x38
+        ADD     A, A
+        ADD     A, A
+        ADD     A, (IX + SIDE_COLUMN)
+.across
+        ADD     A, 0
+        LD      L, A
+        LD      A, H
+        AND     0xC0
+        RRCA
+        RRCA
+        RRCA
+        OR      0x40
+        LD      B, A                    ; B = its high byte at the top line
+        LD      A, L
+.cell                                   ; A = L
+        LD      H, B
+        REPT    3
+        POP     DE
+        LD      (HL), E
+        INC     H
+        LD      (HL), D
         INC     H
         ENDR
-        LD      (HL), C
-        LD      A, L
-        ADD     A, E
+        POP     DE
+        LD      (HL), E
+        INC     H
+        LD      (HL), D
+        SUB     32                      ; up a row
         LD      L, A
         JR      C, .third
-        LD      A, H
-        SUB     7
-        LD      H, A
-        DJNZ    .cell
+        DEC     C
+        JP      NZ, .cell
+.stack
+        LD      SP, 0
+.next
+        LD      DE, SIDE_SIZE
+        ADD     IX, DE
+        LD      HL, Columns_Left
+        DEC     (HL)
+        JR      NZ, .column
         RET
-.third
-        INC     H
-        DJNZ    .cell
-        RET
+.third                                  ; that is in the third above
+        LD      A, B                    ; (DE must stay as it is: see Show)
+        SUB     8
+        LD      B, A
+        LD      A, L
+        DEC     C
+        JP      NZ, .cell
+        JR      .stack
 
         ALIGN   256
 Clear_Lines:                            ; entered at line / 2
@@ -797,18 +811,15 @@ Clear_Lines:                            ; entered at line / 2
         ENDR
         JP      Show_Next
 Copy_List:
-row     DEFL    WALL_TOP / 8
-        REPT    LAST_ROW + 1 - WALL_TOP / 8
-        DW      Show_Rows + (row - WALL_TOP / 8) * ROW_CODE
+row     DEFL    TOP_ROW
+        REPT    WATER_END / 8 - TOP_ROW
+        DW      Show_Rows + (row - TOP_ROW) * ROW_CODE
 row     DEFL    row + 1
         ENDR
 Ball_List:
         DW      Balls + BALL_0, Balls + BALL_1, Balls + BALL_2
         DW      Balls + BALL_3, Balls + BALL_4, Balls + BALL_5
         DW      Balls + BALL_6, Balls + BALL_7
-From_Here:      DB      0xFF, 0x3F, 0x0F, 0x03  ; from a pixel to the right
-To_Here:        DB      0xC0, 0xF0, 0xFC, 0xFF  ; up to a pixel and the next
-Two_Pixels:     DB      0xC0, 0x30, 0x0C, 0x03  ; those two alone
         ASSERT  HIGH $ == HIGH Clear_Lines
 
 Start_Drops:

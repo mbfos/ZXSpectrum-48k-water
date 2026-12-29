@@ -46,7 +46,7 @@
 
 - Entry point: ORG 0x8000 (main.asm)
 
-- Output: SAVEBIN "builds/water-tank.bin", Start, Tape_End - Start
+- Output: SAVEBIN "builds/water-tank.bin", Low_Start, Tape_End - Low_Start
 
 - Interrupt mode: IM 2 (counts frames); an update every 2 frames, with HALT
 

@@ -16,6 +16,7 @@ INT_LENGTH = 32                         # T-states the interrupt is asked for
 
 # The first label of each part. A part ends where the next one begins.
 PARTS = {
+    'Low_Start': 'glass: rim and base',
     'Start': 'main loop',
     'Wait_Frame': 'wait for the television',
     'Show_Now': 'main loop',
@@ -29,16 +30,16 @@ PARTS = {
     'Move_One': 'move: along',
     'Move_Down': 'move: down',
     'Liquid_Draw': 'draw: set up each ball',
-    'Wall': 'draw: glass beside balls',
+    'Draw_Glass': 'glass: beside balls',
     'Show': 'show: set up',
     'Show_Column': 'show: set up columns',
     'Show_Rows': 'show: copy cells to the screen',
     'Show_Next': 'show: set up columns',
-    'Wall_Left': 'show: set up',
-    'Base': 'show: bottom of the tank',
-    'Dry_Wall': 'show: dry glass',
+    'Dry_Sides': 'glass: sides above the balls',
     'Clear_Lines': 'show: clear the buffer',
     'Balls': 'draw: the pixels of the balls',
+    'Glass_Middle': 'glass: beside balls',
+    'Glass_High': 'glass: beside balls',
 }
 # What is counted: how often the instruction at any of the labels runs
 COUNTS = {
@@ -52,7 +53,8 @@ WAIT = 'wait for the television'
 
 def run(program, sym, updates, simulator):
     """Return the T-states and the visits of every address, by update."""
-    zx = Spectrum(program, sym['Start'], sym['Start'], simulator)
+    zx = Spectrum(program, sym['Low_Start'], sym['Start'],
+                  simulator)
     zx.run_to(sym['Main_Loop'])
     step, reg = zx.cpu.run, zx.reg
     ends = sym['Main_Loop'], sym['Restart']

@@ -1,10 +1,10 @@
 # Water Tank
 
-36 glass balls that slosh like water in a sliding tank, simulated live at a
+30 glass balls that slosh like water in a sliding tumbler, simulated live at a
 steady 25 frames a second on a stock 48K ZX Spectrum.
 
-A block of balls collapses in the tank. The tank then slides from side to side,
-and the balls heap up against the wall that pushes them. After 426 updates, 17
+A block of balls collapses in the tumbler. The tumbler then slides from side to
+side, and the balls heap up against the side that pushes them. After 426 updates, 17
 seconds, it plays again. There is no input and no sound.
 
 It began as the liquid scene of my-demo (commit 0ff6640): 80 drops that joined
@@ -25,7 +25,7 @@ first error, warning or failed test.
 
 | Output | What it is |
 |---|---|
-| `builds/water-tank.tap` | The program. 77 s to load at normal tape speed |
+| `builds/water-tank.tap` | The program. 108 s to load at normal tape speed |
 | `builds/water-tank.gif`, `.png` | Every update at its measured speed; a sheet of 16 |
 
 It needs these tools, at the paths set at the top of `build.ps1`:
@@ -38,10 +38,10 @@ It needs these tools, at the paths set at the top of `build.ps1`:
 
 ## How it works
 
-- **Live:** 36 balls that push and drag on each other, gravity, the push of the
-  moving tank, drawing.
-- **Prepared:** force tables, ball-drawing code, the starting block, the path of
-  the tank.
+- **Live:** 30 balls that push and drag on each other, gravity, the push of the
+  moving glass, drawing.
+- **Prepared:** force tables, ball-drawing code, the picture of the tumbler, the
+  limits its sides and floor set, the starting block, the path it slides along.
 - **Method:** *Particle-based Viscoelastic Fluid Simulation*, simplified to visit
   each pair of balls once per update. Each ball uses its pressure from the update
   before. The paper's springs, which make a fluid elastic, are left out.
@@ -49,15 +49,19 @@ It needs these tools, at the paths set at the top of `build.ps1`:
   much stronger here than for water, so that the balls touch and do not pile up
   on each other. The pressure from crowding does little: in the scene the balls
   never crowd past the density at which it would push.
-- **The tank** moves like a weight on a spring, so the push on the balls follows
-  its distance from the middle.
+- **The tumbler** moves like a weight on a spring, so the push on the balls follows
+  its distance from the middle. Its sides slope and its floor curves. Two tables
+  give how far left and right a ball can go at each line, and one how far down it
+  can go at each place across. The balls move in a flat layer, not in depth.
 - **Drawing:** each ball is 12 pixels wide, with an outline, a highlight and a
   sparkle. Where two overlap, both show. Everything is white, so there is no
   colour clash.
 
 An update sorts the balls by x, visits each close pair, moves the balls and draws
 them into a buffer. It then waits for the start of a TV frame and copies the
-buffer to the screen. The copy takes half a frame and starts ahead of the beam
+buffer to the screen. The rim, the base and the sides
+above the balls go straight to the screen, and only when the glass has moved. The
+copy takes up to 0.7 of a frame and starts ahead of the beam
 that draws the picture, but the beam may pass it near the right-hand side.
 
 ## Speed
@@ -67,31 +71,30 @@ over 426 updates, with contended memory counted:
 
 | Part of an update | Mean T | Share | In the slowest update |
 |---|---|---|---|
-| Push: look for neighbours | 11,574 | 9.7% | 21,357 |
-| Push: work out a pair | 16,673 | 14.0% | 22,365 |
-| Push: set up and end each ball | 5,137 | 4.3% | 5,137 |
-| Move: along and down | 24,057 | 20.1% | 22,884 |
-| Draw: the pixels of the balls | 22,163 | 18.6% | 22,286 |
-| Draw: set up each ball | 5,042 | 4.2% | 5,042 |
-| Copy to the screen, clear the buffer | 21,558 | 18.1% | 22,838 |
-| Glass | 6,407 | 5.4% | 6,571 |
-| Set up the copy, by column | 4,180 | 3.5% | 3,481 |
-| Sort | 2,143 | 1.8% | 1,592 |
+| Push: look for neighbours | 10,211 | 8.9% | 10,485 |
+| Push: work out a pair | 14,391 | 12.5% | 16,633 |
+| Push: set up and end each ball | 4,285 | 3.7% | 4,285 |
+| Move: along and down | 23,121 | 20.1% | 23,186 |
+| Draw: the pixels of the balls | 18,489 | 16.1% | 18,695 |
+| Draw: set up each ball | 4,143 | 3.6% | 4,143 |
+| Copy to the screen, clear the buffer | 20,476 | 17.8% | 20,806 |
+| Glass beside the balls | 7,521 | 6.5% | 8,203 |
+| Glass above the balls, rim and base | 6,259 | 5.4% | 21,728 |
+| Set up the copy, by column | 3,752 | 3.3% | 3,905 |
+| Sort | 1,784 | 1.6% | 1,889 |
 | Interrupt, main loop | 491 | 0.4% | 491 |
-| **Whole update** | **119,424** | | **134,044** |
-| **TV frames** | **1.71** | | **1.92** |
+| **Whole update** | **114,924** | | **134,449** |
+| **TV frames** | **1.64** | | **1.92** |
 
-No picture was late. The number of balls was chosen by measuring, before the last
-limits on speed and push were set:
+No picture was late. The slowest updates are those in which the glass moves, as it
+must then be drawn again. The number of balls was chosen by measuring, before the
+drawing of the whole glass moved out of the first update, which is left out here:
 
-| Balls | Mean frames | Slowest | Late pictures |
-|---|---|---|---|
-| 34 | 1.61 | 1.81 | 0 |
-| **36** | **1.71** | **1.92** | **0** |
-| 38 | 1.81 | 2.04 | 5 |
-| 40 | 1.91 | 2.18 | 53 |
-
-With a wider starting block, 38 would just fit (1.97), but with nothing to spare.
+| Balls | Slowest | Updates over 2 frames |
+|---|---|---|
+| **30** | **1.92** | **0** |
+| 31 | 1.99 | 1 |
+| 32 | 2.03 | 28 |
 
 To measure the parts again after a build, use Python 3.12:
 
@@ -104,17 +107,23 @@ To measure the parts again after a build, use Python 3.12:
 | Address | Use | Bytes |
 |---|---|---|
 | 4000-5AFF | Screen | 6,912 |
-| 5B00-7FFF | Free but slow (contended) | 9,472 |
-| 8000-8796 | Code | 1,943 |
-| 8797-87DE | Where the balls start | 72 |
-| 87DF-8B78 | Code that draws a ball, for 8 positions in a byte | 922 |
-| 8B79-95FF | Free once running; the tape loads tables at 8B79-AE78 | 2,695 |
+| 5B00-6FFF | Free but slow (contended) | 5,376 |
+| 7000-7EFE | Code that draws the rim and base, for 4 positions in a byte (contended) | 3,839 |
+| 7EFF-7FFF | Free but slow | 257 |
+| 8000-8888 | Code | 2,185 |
+| 8889-88C4 | Where the balls start | 60 |
+| 88C5-8C5E | Code that draws a ball, for 8 positions in a byte | 922 |
+| 8C5F-95FF | Free once running; the tape loads tables at 8C5F-B373 | 2,465 |
 | 9600-B5FF | Picture buffer, a page per column | 8,192 |
-| B600-BFFF | Free | 2,560 |
-| C000-DFFF | Push tables, 16 pages each for x and y | 8,192 |
-| E000-E2FF | Density, pressure and tank path tables | 768 |
+| B600-BDD1 | Glass: right side, half of the floor | 2,002 |
+| BDD2-BFFF | Free | 558 |
+| C000-CFFF | Push tables, 8 pages each for x and y | 4,096 |
+| D000-D2FF | Density, pressure and path tables | 768 |
+| D300-D5FF | Where the glass stops a ball: left, right, floor | 768 |
+| D600-DF42 | Glass: settings, left side, half of the floor | 2,371 |
+| DF43-E2FF | Free | 957 |
 | E300-E3FF | Top of the picture in each column, 32 bytes used | 256 |
-| E400-F1FF | Balls, a page per property, 36 bytes of each used | 3,584 |
+| E400-F1FF | Balls, a page per property, 30 bytes of each used | 3,584 |
 | F200-F2FF | Variables, tops of the last picture | 256 |
 | F300-F6FF | Tables of 16 times a push, with and without gravity | 1,024 |
 | F700-F9FF | Where to draw a ball, by place across the screen | 768 |
@@ -128,30 +137,32 @@ arithmetic as the Z80.
 
 - **Every update:** the place, speed and pressure of every ball and the whole
   screen are compared with the model. No difference is allowed. Every table is
-  compared too, and every picture must start with its TV frame.
+  compared too, and every picture must start with its TV frame. The data for the
+  glass must be unharmed at the end, as an interrupt during a read could damage it.
 - **Shaking:** 3 runs of 3,000 updates with random shoves of up to 60, 120 and
-  250; the tank itself pushes with 22 at most. The Z80 must match the model, and
-  no ball may leave the tank, stay in the same place as another or make a total
+  250; the glass itself pushes with 22 at most. The Z80 must match the model, and
+  no ball may leave the glass, stay in the same place as another or make a total
   overflow.
 - **Tape:** the Spectrum's ROM loads the tape in the emulator, and the scene plays
   twice. Every screen must be the one from the first test.
 
 | Shoves up to | Largest push total (limit 127) | Density (limit 255) | Two balls in one place | Slowest update | Late |
 |---|---|---|---|---|---|
-| The scene, 22 | 37 | 14 | never | 1.92 frames | 0 |
-| 60 | 71 | 23 | 1 update | 2.07 | 3 of 3,000 |
-| 120 | 80 | 28 | 1 update | 2.24 | 327 |
-| 250 | 90 | 32 | 3 updates | 2.57 | 1,193 |
+| The scene, 22 | 28 | 9 | never | 1.92 frames | 0 |
+| 60 | 53 | 21 | never | 2.15 | 126 of 3,000 |
+| 120 | 77 | 25 | 1 update | 2.35 | 395 |
+| 250 | 86 | 27 | 2 updates | 2.51 | 871 |
 
 The emulator is SkoolKit's simulator, which counts T-states and models contended
 memory.
 
 ## Known limits
 
-- When shaken much harder than the tank shakes them, some pictures are late, so
+- When shaken much harder than the scene shakes them, some pictures are late, so
   the movement would hesitate.
 - The bottom row overlaps a little when the balls are thrown to one side.
-- It looks like a tank of glass balls, not one body of water.
+- The sloping sides are slightly stepped, as the pixels are large.
+- It looks like a glass of balls, not one body of water.
 
 ## Changes
 
@@ -161,17 +172,22 @@ memory.
   picture, in place of 80 cyan drops. An update takes 119,000 T, not
   377,000. Pushes no longer overflow. The tape leaves out blank memory, so it
   loads in 77 s, not 127. `baseline/stage1_before_after.gif` shows both.
+- **Tumbler:** a tapered glass with an oval rim, a thick base and reflections, in
+  place of the plain box. The balls follow its sides and floor. The glass takes
+  longer to draw than the box, so there are 30 balls, not 36, to stay at 25 fps,
+  and the tape takes 108 s, not 77. `baseline/tumbler_before_after.gif` shows both.
 
 ## Files
 
 | Path | What it holds |
 |---|---|
 | `main.asm` | Memory map, main loop, variables |
-| `src/liquid.asm` | The balls and the tank |
+| `src/liquid.asm` | The balls and the tumbler |
 | `src/interrupt.asm` | Counts television frames |
 | `src/gen/` | Generated tables; rebuilt every time |
 | `tools/liquid/liquid_model.py` | Reference model, and all settings |
 | `tools/liquid/make_liquid_tables.py` | Writes the tables |
+| `tools/liquid/make_glass_code.py` | Writes the code and data that draw the tumbler |
 | `tools/harness/` | Emulator, tests, profile and pictures |
 | `baseline/` | Pictures of the baseline and of each stage |
 

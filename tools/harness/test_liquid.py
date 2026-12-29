@@ -59,17 +59,35 @@ def check_tables(zx, sym):
     """Compare every table in memory, as the scene does not read it all."""
     levels = [sym['LEVEL_BASE'] + level for level in lm.LEVEL]
     want = [v % 256 for table in lm.PUSH_X + lm.PUSH_Y +
-            [lm.WEIGHT, levels, lm.SWAYS] for v in table]
+            [lm.WEIGHT, levels, lm.SWAYS, lm.LEFT, lm.RIGHT,
+             lm.FLOOR] for v in table]
     compare('tables', zx.mem[sym['Pages']:sym['Pages'] + len(want)], want, 0)
+
+
+def glass_data(zx, sym):
+    """Return the glass in memory, without the counts that change.
+
+    An interrupt while SP reads the data could damage it.
+    """
+    data = {i: zx.mem[i] for first, last in (
+        ('Glass_List', 'High_End'), ('Glass_Middle', 'Middle_End'),
+        ('Low_Start', 'Low_End')) for i in range(sym[first], sym[last])}
+    for shift in range(4):
+        glass = sym[f'Glass_{shift}']
+        for n in range(zx.mem[glass + sym['GLASS_COLUMNS']]):
+            del data[glass + sym['GLASS_SIZE'] + n * sym['SIDE_SIZE']
+                     + sym['SIDE_WET']]
+    return list(data.values())
 
 
 def main():
     """test_liquid.py program.bin symbols updates [frames times.json]"""
     sym = read_symbols(sys.argv[2])
     updates = int(sys.argv[3])
-    zx = Spectrum(sys.argv[1], sym['Start'], sym['Start'])
+    zx = Spectrum(sys.argv[1], sym['Low_Start'], sym['Start'])
     zx.run_to(sym['Main_Loop'])
     check_tables(zx, sym)
+    glass = glass_data(zx, sym)
     liquid, frames, costs = lm.Liquid(), bytearray(), {}
     work, shown, late = [], [], 0
     for update in range(updates):
@@ -95,6 +113,7 @@ def main():
             sys.exit(f'FAIL update {update}: buffer was not cleared')
         if ended and update + 1 < updates:
             zx.run_to(sym['Main_Loop'])
+    compare('glass data', glass_data(zx, sym), glass, updates)
     print(f'PASS {updates} updates: every drop and the picture identical')
     for stage, values in costs.items():
         if stage != 'Wait_Frame':
