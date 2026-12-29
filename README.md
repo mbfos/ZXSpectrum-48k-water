@@ -1,14 +1,14 @@
 # Water Tank
 
-80 drops of water in a sliding glass tank, simulated live on a stock 48K
-ZX Spectrum.
+36 glass balls that slosh like water in a sliding tank, simulated live at a
+steady 25 frames a second on a stock 48K ZX Spectrum.
 
-A block of water collapses in the tank. The tank then slides from side to side,
-and the water heaps up against the wall that pushes it. After 144 updates, about
-16 seconds, it plays again. There is no input and no sound.
+A block of balls collapses in the tank. The tank then slides from side to side,
+and the balls heap up against the wall that pushes them. After 426 updates, 17
+seconds, it plays again. There is no input and no sound.
 
-It began as the liquid scene of my-demo (commit 0ff6640). The baseline program
-is byte for byte the one that my-demo builds for that scene.
+It began as the liquid scene of my-demo (commit 0ff6640): 80 drops that joined
+into one flat body of cyan water, at 9.3 frames a second.
 
 **Tested in emulation only.** Nothing here has been run on a real Spectrum.
 
@@ -25,7 +25,7 @@ first error, warning or failed test.
 
 | Output | What it is |
 |---|---|
-| `builds/water-tank.tap` | The program. 127 s to load at normal tape speed |
+| `builds/water-tank.tap` | The program. 77 s to load at normal tape speed |
 | `builds/water-tank.gif`, `.png` | Every update at its measured speed; a sheet of 16 |
 
 It needs these tools, at the paths set at the top of `build.ps1`:
@@ -38,53 +38,65 @@ It needs these tools, at the paths set at the top of `build.ps1`:
 
 ## How it works
 
-- **Live:** 80 drops that push and drag on each other, gravity, the push of the
+- **Live:** 36 balls that push and drag on each other, gravity, the push of the
   moving tank, drawing.
-- **Prepared:** force tables, drop-drawing code, the starting block, the path of
+- **Prepared:** force tables, ball-drawing code, the starting block, the path of
   the tank.
 - **Method:** *Particle-based Viscoelastic Fluid Simulation*, simplified to visit
-  each pair of drops once per update. Each drop uses its pressure from the
-  update before. The paper's springs, which make a fluid elastic, are left out.
-- **The tank** moves like a weight on a spring, so the push on the water follows
+  each pair of balls once per update. Each ball uses its pressure from the update
+  before. The paper's springs, which make a fluid elastic, are left out.
+- **Balls, not water:** the paper's "near" push, which keeps particles apart, is
+  much stronger here than for water, so that the balls touch and do not pile up
+  on each other. The pressure from crowding does little: in the scene the balls
+  never crowd past the density at which it would push.
+- **The tank** moves like a weight on a spring, so the push on the balls follows
   its distance from the middle.
-- **Drawing:** each drop is a disc 12 pixels wide in one flat cyan. They go into
-  a buffer, and the wet part of each column is copied to the screen.
+- **Drawing:** each ball is 12 pixels wide, with an outline, a highlight and a
+  sparkle. Where two overlap, both show. Everything is white, so there is no
+  colour clash.
 
-An update sorts the drops by x, visits each close pair, moves the drops, draws
-them and the glass, and copies the picture.
+An update sorts the balls by x, visits each close pair, moves the balls and draws
+them into a buffer. It then waits for the start of a TV frame and copies the
+buffer to the screen. The copy takes half a frame and starts ahead of the beam
+that draws the picture, but the beam may pass it near the right-hand side.
 
 ## Speed
 
-Measured over 144 updates, with contended memory counted. One TV frame is 69,888
-T-states (T).
+An update must fit in 2 TV frames, 139,776 T-states (T), for 25 a second. Measured
+over 426 updates, with contended memory counted:
 
 | Part of an update | Mean T | Share | In the slowest update |
 |---|---|---|---|
-| Push: look for neighbours | 78,690 | 20.9% | 97,656 |
-| Push: work out a pair | 75,369 | 20.0% | 74,316 |
-| Push: set up and end each drop | 29,223 | 7.7% | 29,223 |
-| Move: along and down | 54,625 | 14.5% | 54,722 |
-| Move: set up, find the highest drop | 5,462 | 1.4% | 5,575 |
-| Draw: the pixels of the drops | 49,998 | 13.3% | 49,498 |
-| Draw: set up each drop | 16,436 | 4.4% | 16,436 |
-| Copy cells to the screen | 25,227 | 6.7% | 24,833 |
-| Find the top of the water | 12,035 | 3.2% | 19,948 |
-| Set up columns, blank cells | 8,158 | 2.2% | 11,209 |
-| Glass | 12,471 | 3.3% | 12,610 |
-| Sort | 8,504 | 2.3% | 13,941 |
-| Interrupt, main loop | 937 | 0.2% | 1,024 |
-| **Whole update** | **377,133** | | **410,991** |
-| **TV frames** | **5.40** | | **5.88** |
+| Push: look for neighbours | 11,574 | 9.7% | 21,357 |
+| Push: work out a pair | 16,673 | 14.0% | 22,365 |
+| Push: set up and end each ball | 5,137 | 4.3% | 5,137 |
+| Move: along and down | 24,057 | 20.1% | 22,884 |
+| Draw: the pixels of the balls | 22,163 | 18.6% | 22,286 |
+| Draw: set up each ball | 5,042 | 4.2% | 5,042 |
+| Copy to the screen, clear the buffer | 21,558 | 18.1% | 22,838 |
+| Glass | 6,407 | 5.4% | 6,571 |
+| Set up the copy, by column | 4,180 | 3.5% | 3,481 |
+| Sort | 2,143 | 1.8% | 1,592 |
+| Interrupt, main loop | 491 | 0.4% | 491 |
+| **Whole update** | **119,424** | | **134,044** |
+| **TV frames** | **1.71** | | **1.92** |
 
-That is 9.3 updates a second. Contended memory costs 1,268 T of each update.
+No picture was late. The number of balls was chosen by measuring, before the last
+limits on speed and push were set:
 
-On average an update looks at 880 neighbours. Of these, 427 are near enough to
-look up in a table, and 268 push.
+| Balls | Mean frames | Slowest | Late pictures |
+|---|---|---|---|
+| 34 | 1.61 | 1.81 | 0 |
+| **36** | **1.71** | **1.92** | **0** |
+| 38 | 1.81 | 2.04 | 5 |
+| 40 | 1.91 | 2.18 | 53 |
 
-To measure this again after a build, use Python 3.12:
+With a wider starting block, 38 would just fit (1.97), but with nothing to spare.
+
+To measure the parts again after a build, use Python 3.12:
 
 ```powershell
-& "$env:LOCALAPPDATA\Programs\Python\Python312\python.exe" tools/harness/profile_liquid.py builds/water-tank.bin builds/water-tank.sym 144
+& "$env:LOCALAPPDATA\Programs\Python\Python312\python.exe" tools/harness/profile_liquid.py builds/water-tank.bin builds/water-tank.sym 426
 ```
 
 ## Memory
@@ -92,69 +104,78 @@ To measure this again after a build, use Python 3.12:
 | Address | Use | Bytes |
 |---|---|---|
 | 4000-5AFF | Screen | 6,912 |
-| 5B00-7FFF | Free but slow (contended). A frame counter is at 6006 | 9,470 |
-| 8000-85E7 | Code | 1,512 |
-| 85E8-8687 | Where the drops start | 160 |
-| 8688-8A8F | Code that draws a drop, for 8 positions in a byte | 1,032 |
-| 8A90-95FF | Free | 2,928 |
+| 5B00-7FFF | Free but slow (contended) | 9,472 |
+| 8000-8796 | Code | 1,943 |
+| 8797-87DE | Where the balls start | 72 |
+| 87DF-8B78 | Code that draws a ball, for 8 positions in a byte | 922 |
+| 8B79-95FF | Free once running; the tape loads tables at 8B79-AE78 | 2,695 |
 | 9600-B5FF | Picture buffer, a page per column | 8,192 |
 | B600-BFFF | Free | 2,560 |
 | C000-DFFF | Push tables, 16 pages each for x and y | 8,192 |
 | E000-E2FF | Density, pressure and tank path tables | 768 |
-| E300-E3FF | Free | 256 |
-| E400-F1FF | Drops, a page per property, 80 bytes of each used | 3,584 |
-| F200-F22B | Variables | 44 |
-| F22C-F2FF | Free | 212 |
-| F300-F4FF | Table of 16 times a push | 512 |
-| F500-FDEF | Free, but for the stack at the top | 2,288 |
+| E300-E3FF | Top of the picture in each column, 32 bytes used | 256 |
+| E400-F1FF | Balls, a page per property, 36 bytes of each used | 3,584 |
+| F200-F2FF | Variables, tops of the last picture | 256 |
+| F300-F6FF | Tables of 16 times a push, with and without gravity | 1,024 |
+| F700-F9FF | Where to draw a ball, by place across the screen | 768 |
+| FA00-FDEF | Free, but for the stack at the top | 1,008 |
 | FDFD-FF00 | Interrupt jump and table | 260 |
-| FF01-FFFF | Not used | 255 |
-
-The last page of each push table is never read, as two pressures add up to 14 at
-most. That is another 512 bytes.
 
 ## How it is tested
 
 `tools/liquid/liquid_model.py` defines the right answer, in the same integer
 arithmetic as the Z80.
 
-- **Every update:** the place, speed and pressure of every drop and the whole
-  screen are compared with the model. No difference is allowed.
-- **Tape:** the Spectrum's ROM loads the tape in the emulator, and the scene
-  plays twice. Every screen must be the one from the first test.
+- **Every update:** the place, speed and pressure of every ball and the whole
+  screen are compared with the model. No difference is allowed. Every table is
+  compared too, and every picture must start with its TV frame.
+- **Shaking:** 3 runs of 3,000 updates with random shoves of up to 60, 120 and
+  250; the tank itself pushes with 22 at most. The Z80 must match the model, and
+  no ball may leave the tank, stay in the same place as another or make a total
+  overflow.
+- **Tape:** the Spectrum's ROM loads the tape in the emulator, and the scene plays
+  twice. Every screen must be the one from the first test.
+
+| Shoves up to | Largest push total (limit 127) | Density (limit 255) | Two balls in one place | Slowest update | Late |
+|---|---|---|---|---|---|
+| The scene, 22 | 37 | 14 | never | 1.92 frames | 0 |
+| 60 | 71 | 23 | 1 update | 2.07 | 3 of 3,000 |
+| 120 | 80 | 28 | 1 update | 2.24 | 327 |
+| 250 | 90 | 32 | 3 updates | 2.57 | 1,193 |
 
 The emulator is SkoolKit's simulator, which counts T-states and models contended
 memory.
 
 ## Known limits
 
-- **Pushes can overflow.** The pushes on a drop add up in a signed byte, and when
-  the total passes 127 it wraps, so the drop is kicked the wrong way. In the
-  scene this happens to 27 drops, in 17 of the 144 updates. The original does the
-  same, and the model matches it.
-- **Density can overflow too,** past 255, but has not been seen to. The densest
-  drop reached 78 in the scene, 95 in 3,000 updates of normal sliding and 191
-  under violent random shoving. These runs were in the model only.
-- The surface is slightly lumpy, and small gaps open when it splashes.
-- The glass is white where dry, but takes the water's colour where wet, as there
-  are two colours per 8 x 8 cell.
-- The picture is copied without waiting for the TV, so an update may be seen part
-  way through.
+- When shaken much harder than the tank shakes them, some pictures are late, so
+  the movement would hesitate.
+- The bottom row overlaps a little when the balls are thrown to one side.
+- It looks like a tank of glass balls, not one body of water.
+
+## Changes
+
+- **Baseline:** the liquid scene of my-demo, byte for byte. Its pushes could
+  overflow and kick a drop the wrong way, in 17 of its 144 updates.
+- **Stage 1, glass balls at 25 fps:** 36 white balls of 12 pixels, after a chosen
+  picture, in place of 80 cyan drops. An update takes 119,000 T, not
+  377,000. Pushes no longer overflow. The tape leaves out blank memory, so it
+  loads in 77 s, not 127. `baseline/stage1_before_after.gif` shows both.
 
 ## Files
 
 | Path | What it holds |
 |---|---|
 | `main.asm` | Memory map, main loop, variables |
-| `src/liquid.asm` | The water and the tank |
+| `src/liquid.asm` | The balls and the tank |
 | `src/interrupt.asm` | Counts television frames |
 | `src/gen/` | Generated tables; rebuilt every time |
 | `tools/liquid/liquid_model.py` | Reference model, and all settings |
 | `tools/liquid/make_liquid_tables.py` | Writes the tables |
 | `tools/harness/` | Emulator, tests, profile and pictures |
-| `baseline/` | Pictures of the baseline |
+| `baseline/` | Pictures of the baseline and of each stage |
 
 ## Credits
 
 - Simon Clavet, Philippe Beaudoin and Pierre Poulin, *Particle-based Viscoelastic
-  Fluid Simulation*, 2005: the method behind the water
+  Fluid Simulation*, 2005: the method behind the movement

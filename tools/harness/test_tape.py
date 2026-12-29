@@ -72,7 +72,7 @@ def main():
     for play in range(ROUNDS):
         zx.run_to(sym['Main_Loop'])
         for n in range(count):
-            zx.run_to(sym['Start' if n == count - 1 else 'Main_Loop'])
+            zx.run_to(sym['Restart' if n == count - 1 else 'Main_Loop'])
             if zx.screen() != film[n * RECORD:(n + 1) * RECORD]:
                 sys.exit(f'FAIL tape: round {play}, update {n} is different')
     print(f'PASS tape: loads in {tape_seconds(tape):.0f} s, and {ROUNDS} '

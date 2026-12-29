@@ -17,35 +17,37 @@ INT_LENGTH = 32                         # T-states the interrupt is asked for
 # The first label of each part. A part ends where the next one begins.
 PARTS = {
     'Start': 'main loop',
+    'Wait_Frame': 'wait for the television',
+    'Show_Now': 'main loop',
     'Interrupt': 'interrupt',
     'Liquid_Init': 'main loop',
-    'Sort_Drops': 'sort: look at every drop',
-    'Sort_Drops.swap': 'sort: swap two drops',
-    'Push_Drops': 'push: set up and end each drop',
-    'Look_Again': 'push: look for neighbours',
-    'Down_Pair': 'push: work out a pair',
-    'Look_Up': 'push: look for neighbours',
-    'Up_Pair': 'push: work out a pair',
-    'Move_Drops': 'move: set up, find the highest',
+    'Sort_Drops': 'sort',
+    'Push_Drops': 'push: set up and end each ball',
+    'Look': 'push: look for neighbours',
+    'Near': 'push: work out a pair',
+    'Move_Drops': 'move: set up',
     'Move_One': 'move: along',
     'Move_Down': 'move: down',
-    'Move_Highest': 'move: set up, find the highest',
-    'Liquid_Draw': 'draw: set up each drop',
-    'Draw_Glass': 'glass',
-    'Find_Water': 'show: find the top of the water',
-    'Show': 'show: set up columns, blank cells',
-    'Show.cell': 'show: copy cells to the screen',
-    'Show.column_done': 'show: set up columns, blank cells',
-    'Start_Drops': 'draw: the pixels of the drops',
+    'Liquid_Draw': 'draw: set up each ball',
+    'Wall': 'draw: glass beside balls',
+    'Show': 'show: set up',
+    'Show_Column': 'show: set up columns',
+    'Show_Rows': 'show: copy cells to the screen',
+    'Show_Next': 'show: set up columns',
+    'Wall_Left': 'show: set up',
+    'Base': 'show: bottom of the tank',
+    'Dry_Wall': 'show: dry glass',
+    'Clear_Lines': 'show: clear the buffer',
+    'Balls': 'draw: the pixels of the balls',
 }
 # What is counted: how often the instruction at any of the labels runs
 COUNTS = {
     'neighbours looked at': ('Look',),
-    'near enough to look up': ('Down_Pair', 'Up_Pair'),
-    'pairs that push': ('Down_Level', 'Up_Level'),
+    'near enough to look up': ('Near',),
+    'pairs that push': ('Down_Pair', 'Up_Pair'),
     'swaps in the sort': ('Sort_Drops.again',),
-    'cells copied': ('Show.cell',),
 }
+WAIT = 'wait for the television'
 
 
 def run(program, sym, updates, simulator):
@@ -53,7 +55,7 @@ def run(program, sym, updates, simulator):
     zx = Spectrum(program, sym['Start'], sym['Start'], simulator)
     zx.run_to(sym['Main_Loop'])
     step, reg = zx.cpu.run, zx.reg
-    ends = sym['Main_Loop'], sym['Start']
+    ends = sym['Main_Loop'], sym['Restart']
     routine = sym['Interrupt']
     rounds = []
     for _ in range(updates):
@@ -92,17 +94,20 @@ def main():
     ideal = run(sys.argv[1], sym, updates, CSimulator)
     parts = [by_part(costs, starts, names) for costs, _ in real]
     quick = [by_part(costs, starts, names) for costs, _ in ideal]
-    whole = [sum(part.values()) for part in parts]
+    whole = [sum(part.values()) - part[WAIT] for part in parts]
     slowest = whole.index(max(whole))
     mean = sum(whole) / updates
     print(f'{"part":35s}{"mean T":>8s}{"share":>7s}{"waiting":>9s}'
           f'{"slowest":>9s}')
     for name in dict.fromkeys(names):
+        if name == WAIT:
+            continue
         cost = sum(part[name] for part in parts) / updates
         wait = cost - sum(part[name] for part in quick) / updates
         print(f'{name:35s}{cost:8.0f}{cost / mean:7.1%}{wait:9.0f}'
               f'{parts[slowest][name]:9d}')
-    wait = mean - sum(sum(part.values()) for part in quick) / updates
+    wait = mean - sum(sum(part.values()) - part[WAIT]
+                      for part in quick) / updates
     print(f'{"whole update":35s}{mean:8.0f}{"":7s}{wait:9.0f}'
           f'{whole[slowest]:9d}  (update {slowest})')
     print(f'{mean / FRAME:.2f} frames, slowest {whole[slowest] / FRAME:.2f}\n')

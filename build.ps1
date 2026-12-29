@@ -9,12 +9,30 @@ Set-Location $PSScriptRoot
 $python = "$env:LOCALAPPDATA\Programs\Python\Python312\python.exe"  # SkoolKit
 $imagePython = 'C:\Python314\python.exe'                            # Pillow
 $speccy = 'C:\Users\Jeff\Desktop\Coding-Projects\Speccy'
-$updates = 144                          # one round of the scene: END_AT
+$updates = 426                          # one round of the scene: END_AT
 
 function Invoke-Step($name, $program, $arguments) {
     Write-Host "== $name"
     & $program @arguments
     if ($LASTEXITCODE -ne 0) { throw "$name failed" }
+}
+
+# Start a program without waiting for it; its output goes to a file.
+function Start-Step($file, $program, $arguments) {
+    $job = Start-Process $program $arguments -NoNewWindow -PassThru `
+        -RedirectStandardOutput "builds/$file.txt" `
+        -RedirectStandardError "builds/$file.err"
+    $null = $job.Handle                 # needed to read ExitCode later
+    $job
+}
+
+# Wait for such programs, show what they said, and stop if one failed.
+function Wait-Steps($jobs, $files) {
+    $jobs | ForEach-Object { $_.WaitForExit() }
+    foreach ($file in $files) {
+        Get-Content "builds/$file.txt", "builds/$file.err" | Write-Host
+    }
+    if ($jobs | Where-Object { $_.ExitCode -ne 0 }) { throw 'A test failed' }
 }
 
 New-Item -ItemType Directory -Force builds, src\gen | Out-Null
@@ -32,6 +50,7 @@ if ($failed -or -not ($report -match '^Errors: 0, warnings: 0,')) {
     throw 'Assemble failed'
 }
 
+# The test of the scene comes first: the later steps use its screens
 Invoke-Step 'Compare with the Python model' $python @(
     'tools/harness/test_liquid.py', 'builds/water-tank.bin',
     'builds/water-tank.sym', "$updates", 'builds/water-tank_frames.bin',
@@ -39,12 +58,23 @@ Invoke-Step 'Compare with the Python model' $python @(
 Invoke-Step 'Tape' '.\bin2tap.exe' @('-a', '32768', '-r', '32768', '-c', '32767',
     '-b', '-n', 'water-tank', '-o', 'builds/water-tank.tap',
     'builds/water-tank.bin')
-Invoke-Step 'Load the tape and watch it' $python @('tools/harness/test_tape.py',
-    'builds/water-tank.tap', 'builds/water-tank.bin', 'builds/water-tank.sym',
-    'builds/water-tank_frames.bin')
-Invoke-Step 'Pictures' $imagePython @('tools/harness/images.py',
-    'builds/water-tank_frames.bin', 'builds/water-tank.png', '2', '9', '16',
+Write-Host '== Shake the balls, load the tape and watch it, make the pictures'
+$program = 'builds/water-tank.bin', 'builds/water-tank.sym'
+$jobs = @()
+$files = @()
+foreach ($shove in 60, 120, 250) {      # the tank itself pushes with 22
+    $files += "shaking$shove"
+    $jobs += Start-Step "shaking$shove" $python (
+        @('tools/harness/test_shaking.py') + $program + '3000', "$shove", "$shove")
+}
+$files += 'tape'
+$jobs += Start-Step 'tape' $python (@('tools/harness/test_tape.py',
+    'builds/water-tank.tap') + $program + 'builds/water-tank_frames.bin')
+$files += 'pictures'
+$jobs += Start-Step 'pictures' $imagePython @('tools/harness/images.py',
+    'builds/water-tank_frames.bin', 'builds/water-tank.png', '8', '26', '16',
     'builds/water-tank.gif', 'builds/water-tank_times.json')
+Wait-Steps $jobs $files
 Write-Host 'Built builds/water-tank.tap and builds/water-tank.gif'
 if ($Run) {
     & "$speccy\Speccy.exe" -48 -fasttap "$PSScriptRoot\builds\water-tank.tap"
