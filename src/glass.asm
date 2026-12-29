@@ -12,9 +12,13 @@
 ; the page of the column. The tipped rim has its own, RIM_LIST further on.
 ;================================================================
 RIM_LIST        EQU     0x40
-JOIN            EQU     16              ; lines between them to copy as well
 ; Fix: 4 rows left the bottom of the last rim on the screen
-RIM_ROWS        EQU     5               ; rows of a rim that comes up
+RIM_ROWS        EQU     5               ; rows of a rim that comes up, and of
+                                        ; a base
+BASE_ROWS       EQU     (BASE_LINE / 8) - (ART_LINE - HIDDEN) / 8
+                                        ; from the top of the picture to it
+RISE_WAIT       EQU     216             ; until the TV is almost at the end,
+FIRST_WAIT      EQU     230             ; or, for the first glass, past it
 CLEAR_WORDS     EQU     (192 + HIDDEN) / 2      ; a whole column
 FILL_EXIT       EQU     Show_Rows + (WATER_END / 8) * ROW_CODE
 LOAD_A          EQU     0x3E            ; the code that starts a row
@@ -522,17 +526,23 @@ Set_Spans:
 ; Each column is copied from the first line used, now or last time, to
 ; the last. POP reads two lines at once, and PUSH clears them.
 ;
+; The copy goes from the top down, behind the TV's beam: a line is changed
+; when the TV has drawn it, and before it is drawn again, one frame later.
+; Otherwise a part of a picture would be seen a frame before the rest.
+;
 ; An interrupt pushes on to the buffer too. It puts DE back there, so DE
 ; must always hold the word just above the one to be read. Above a column
 ; all is zero.
 ;================================================================
 Show:
         LD      (Show_Stack + 1), SP
-        LD      DE, 0
-        LD      A, (Phase)
+        LD      A, (Showing)
         DEC     A
         JP      Z, Show_Tip
         JP      P, Show_Rise
+        LD      HL, Pour_Waits
+        CALL    Wait_Step
+        LD      DE, 0
 
 ; An upright glass: every column goes down to the floor
         LD      C, ART_FIRST            ; C = column
@@ -612,10 +622,29 @@ Show_Stack:
         LD      SP, 0
         RET
 
+; Wait until the TV has drawn what will be changed first. HL = the table to
+; use. tools/harness/make_waits.py measures how long each picture must wait
+Wait_Step:
+        LD      A, (Showing + 1)
+        LD      C, A
+        LD      B, 0
+        ADD     HL, BC
+        LD      A, (HL)
+Wait_Beam:                              ; A = how long, in steps of 252 T
+        OR      A
+        RET     Z
+.loop
+        LD      B, 18
+        DJNZ    $
+        DEC     A
+        JR      NZ, .loop
+        RET
+
 ;----------------------------------------------------------------
 ; A tipped glass. A column can have two parts to copy: the rim, and the
-; rest. If they meet, they are copied as one. Once the left side leans
-; over the balls, it counts as part of the rim
+; rest, or body. Once the left side leans over the balls, it counts as part
+; of the rim. All the rim is copied first. In both, the columns that end
+; highest go first
 ;----------------------------------------------------------------
 ; B, D = first line and end of a list's part, now or last time. L = place
 ; in the list. The lists are made ready for the next picture
@@ -643,21 +672,35 @@ Show_Stack:
         ENDM
 
 Show_Tip:
-        LD      IX, Tip_Done
-Show_From:
-        LD      C, 0
-Tip_Column:
-        LD      A, C
-        ADD     A, HIGH Buffer + RIM_LIST
+Show_From:                              ; first find the parts
+        LD      A, 0
+        ADD     A, HIGH Buffer
         LD      L, A
+        EXX
+        LD      L, A                    ; L', E' = the columns left to copy
+        LD      H, HIGH Part_Ends
+        LD      D, H
+        EXX
+Show_To:
+        LD      A, 0
+        ADD     A, HIGH Buffer
+        LD      C, A
+        DEC     A
+        EXX
+        LD      E, A
+        EXX
+Tip_Column:
+        SET     6, L
         LD      H, HIGH Lows
         LD      A, (HL)
         LD      H, HIGH Lows_Were
         OR      (HL)
         JR      NZ, .rim
-        RES     6, L                    ; there is none here
+        LD      H, HIGH Part_Ends       ; there is none here
+        LD      (HL), A
+        RES     6, L
         LINES_USED
-        JP      Tip_Rest
+        JP      .body
 .rim
         LINES_USED
         LD      E, B                    ; E, A' = the rim
@@ -666,42 +709,107 @@ Tip_Column:
         RES     6, L
         LINES_USED
         EX      AF, AF'
-        ADD     A, JOIN                 ; a small gap is quicker to copy
-        CP      B                       ; than to leave out
+        CP      B                       ; do they meet?
         JR      C, .apart
-        SUB     JOIN
-        CP      D                       ; one part
-        JR      C, .longer
-        LD      D, A
-.longer
-        LD      A, E
-        CP      B
-        JR      NC, Tip_Rest
-        LD      B, A
-        JR      Tip_Rest
-.apart
-        SUB     JOIN
-        LD      L, A
-        LD      A, B                    ; the rest comes later
-        LD      (Tip_Later + 1), A
-        LD      A, D
-        LD      (Tip_Later + 3), A
-        LD      B, E
-        LD      D, L
-        LD      HL, Tip_Later
-        JR      Tip_Part
-Tip_Later:
-        LD      B, 0
-        LD      D, 0
-Tip_Rest:
-        LD      HL, Tip_Next
+        INC     D
+        DEC     D
+        JR      Z, .apart               ; there is no body
+        LD      H, A
         LD      A, B
+        CP      E
+        JR      NC, .rim_first
+        LD      E, B                    ; the body starts above the rim
+.rim_first
+        LD      A, H
+        LD      B, A                    ; it goes on where the rim ends
         CP      D
-        JR      NC, Tip_Next            ; nothing here
+        JR      C, .apart
+        LD      D, 0                    ; or there is nothing left of it
+.apart
+        SET     6, L
+        LD      H, HIGH Part_Ends
+        LD      (HL), A
+        DEC     H
+        LD      (HL), E
+        RES     6, L
+.body
+        LD      H, HIGH Part_Tops
+        LD      (HL), B
+        INC     H
+        LD      (HL), D
+        ASSERT  HIGH Part_Ends == HIGH Part_Tops + 1
+        INC     L
+        LD      A, L
+        CP      C
+        JP      C, Tip_Column
 
-; Copy lines B to D of column C, then go to HL
+Rim_Wait:
+        LD      HL, Rim_Waits
+        CALL    Wait_Step
+        LD      IX, Tip_Done
+        EXX
+        SET     6, L
+        SET     6, E
+        JR      Tip_Choose
+Tip_Next:
+        EXX
+Tip_Choose:                             ; from the left or from the right?
+        LD      A, E
+        CP      L
+        JR      C, Tip_Pass_Done
+        LD      A, (DE)
+        OR      A
+        JR      Z, .skip_right
+        LD      B, (HL)
+        INC     B
+        DEC     B
+        JR      Z, .skip_left
+        CP      B
+        JR      C, .right
+        LD      A, L
+        INC     L
+        JR      .take
+.right
+        LD      A, E
+        DEC     E
+.take
+        EXX
+        LD      L, A
+        SUB     HIGH Buffer
+        AND     31
+        ASSERT  RIM_LIST % 32 == 0
+        LD      C, A
+        LD      H, HIGH Part_Ends
+        LD      D, (HL)
+        DEC     H
+        LD      B, (HL)
+        JP      Tip_Part
+.skip_left
+        INC     L
+        JR      Tip_Choose
+.skip_right
+        DEC     E
+        JR      Tip_Choose
+
+Tip_Pass_Done:
+        LD      A, (Show_To + 1)
+        ADD     A, HIGH Buffer - 1
+        CP      E                       ; was it the body? E is then further
+        JR      NC, .all_done           ; to the left than that
+        LD      E, A
+        LD      A, (Show_From + 1)
+        ADD     A, HIGH Buffer
+        LD      L, A
+        EXX
+        LD      HL, Body_Waits
+        CALL    Wait_Step
+        JP      Tip_Next
+.all_done
+        EXX
+        JR      Tip_Follow
+
+; Copy lines B to D of column C
 Tip_Part:
-        LD      (Tip_Go + 1), HL
         LD      A, D                    ; hidden rows start with other code
         CP      HIDDEN
         JR      NC, .on_screen
@@ -750,18 +858,38 @@ Tip_Restore:
         INC     HL
 Tip_Code:
         LD      (HL), 0
-Tip_Go:
-        JP      0
-Tip_Next:
-        INC     C
-        LD      A, C
-Show_To:
-        CP      0
-        JP      C, Tip_Column
+        JP      Tip_Next
+
 Tip_Follow:
-        LD      A, (Step)
+        LD      A, (Showing + 1)
         SUB     RISE_WITH               ; does the next glass follow?
         RET     C
+        PUSH    AF
+        LD      C, A
+        LD      B, 0
+        LD      HL, Follow_Waits
+        ADD     HL, BC
+        LD      A, (HL)
+        CALL    Wait_Beam
+        POP     AF
+        JR      Show_Below
+
+;----------------------------------------------------------------
+; The next glass comes up. Its picture is copied from further down each
+; time. It is below the glass that leaves, so it is copied after that one.
+; Its sides go down to the end of the screen. Between them only the rim and
+; the base are copied, as the rest is empty
+;----------------------------------------------------------------
+Show_Rise:
+        LD      A, (Showing + 1)
+        CP      RISE_SEEN
+        LD      A, RISE_WAIT
+        JR      NC, .wait
+        LD      A, FIRST_WAIT           ; low down it is copied sooner
+.wait
+        CALL    Wait_Beam
+        LD      A, (Showing + 1)
+Show_Below:
         LD      HL, Belows
         CALL    Set_Below
         LD      C, ART_FIRST
@@ -770,10 +898,26 @@ Tip_Follow:
         LD      C, ART_FIRST + ART_COLUMNS - ART_RIGHT
         LD      A, ART_FIRST + ART_COLUMNS
         CALL    Rise_Columns
-        LD      A, (Rise_Row + 1)       ; stop below the rim
-        ADD     A, RIM_ROWS * 2
+        LD      A, RIM_ROWS * 2
+        CALL    Rise_Middle
+        LD      HL, Rise_Row + 1        ; from the base on
+        LD      A, (HL)
+        ADD     A, BASE_ROWS * 2
+        LD      (HL), A
         CP      (192 + HIDDEN) / 4
-        JR      NC, .whole              ; it is not all up yet
+        RET     NC                      ; it is still below the screen
+        LD      HL, Rise_Line + 1
+        LD      A, (HL)
+        ADD     A, BASE_ROWS * 8
+        LD      (HL), A
+        LD      A, RIM_ROWS * 2
+
+; Copy A / 2 rows of the columns between the sides
+Rise_Middle:
+        LD      HL, Rise_Row + 1
+        ADD     A, (HL)
+        CP      (192 + HIDDEN) / 4
+        JR      NC, .columns            ; it goes on below the screen
         ADD     A, LOW Copy_List
         LD      L, A
         LD      H, HIGH Copy_List
@@ -788,31 +932,16 @@ Tip_Follow:
         LD      (HL), 0xE9
         PUSH    HL
         PUSH    AF
-        CALL    .whole
+        CALL    .columns
         POP     AF
         POP     HL
         LD      (HL), A
         DEC     HL
         LD      (HL), LOAD_A
         RET
-.whole
+.columns
         LD      C, ART_FIRST + ART_LEFT
         LD      A, ART_FIRST + ART_COLUMNS - ART_RIGHT
-        JR      Rise_Columns
-
-;----------------------------------------------------------------
-; The next glass comes up. Its picture is copied from further down each
-; time, always from the row where it starts. Above it in memory all is zero.
-; It is below the glass that leaves, so it can be copied after that one.
-; Until that has gone, only the rim is copied between the sides, as the
-; rest is empty there; the base is still below the screen
-;----------------------------------------------------------------
-Show_Rise:
-        LD      A, (Step)
-        LD      HL, Belows
-        CALL    Set_Below
-        LD      C, ART_FIRST
-        LD      A, ART_FIRST + ART_COLUMNS
         JR      Rise_Columns
 
 Set_Below:                              ; HL = list, A = place in it
@@ -866,28 +995,16 @@ Rise_End:
         RET
 
 ;================================================================
-; Phase_Start - get ready to pour or to tip
+; Phase_Start - get ready to draw and show another phase, when the last
+; picture of the one before has been shown
 ;================================================================
 Phase_Start:
         LD      A, (Phase)
         DEC     A
         JR      Z, Start_Tip
+        RET     P                       ; coming up: nothing to do
 
 ; Pour into an upright glass. It is on the screen, and the buffer is clear
-        LD      HL, Drops               ; take the old balls away
-        LD      C, 14
-.page
-        XOR     A
-        LD      L, A
-        LD      B, COUNT + 1
-.byte
-        LD      (HL), A
-        INC     L
-        DJNZ    .byte
-        INC     H
-        DEC     C
-        JR      NZ, .page
-        LD      (Count), A
         LD      L, HIGH Buffer          ; nothing used by a tipped glass, so
         LD      B, RIM_LIST + 32        ; that its lists are ready
 .empty
@@ -915,13 +1032,6 @@ Phase_Start:
         LD      (FILL_EXIT + 1), HL
         LD      HL, Show_Next
         LD      (Clear_Exit + 1), HL
-        XOR     A
-        LD      (Ceiling + 1), A        ; they come in from above
-        LD      (Tilt_Force + 1), A
-        LD      A, GRAVITY
-        LD      (Fall_Force + 1), A
-        LD      A, 2
-        LD      (Pace), A
         RET
 
 Start_Tip:

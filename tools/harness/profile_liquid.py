@@ -17,11 +17,12 @@ INT_LENGTH = 32                         # T-states the interrupt is asked for
 # The first label of each part. A part ends where the next one begins.
 PARTS = {
     'Start': 'main loop',
-    'Wait_Frame': 'wait for the television',
-    'Show_Now': 'main loop',
+    'Main_Loop': 'wait for the television',
+    'Frame_Start': 'main loop',
     'Interrupt': 'interrupt',
     'Liquid_Init': 'main loop',
     'Liquid_Tick': 'move: places half way',
+    'Start_Balls': 'start a phase',
     'Add_Ball': 'sort',
     'Sort_Drops': 'sort',
     'Push_Drops': 'push: set up and end each ball',
@@ -41,6 +42,8 @@ PARTS = {
     'Show': 'show: set up columns',
     'Show_Hidden': 'show: copy cells to the screen',
     'Fill_Done': 'show: set up columns',
+    'Wait_Step': 'show: wait for the beam',
+    'Show_Tip': 'show: set up columns',
     'Phase_Start': 'start a phase',
     'Clear_Lines': 'show: clear the buffer',
 }

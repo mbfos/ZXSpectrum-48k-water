@@ -35,7 +35,7 @@ first error, warning or failed test.
 
 | Output | What it is |
 |---|---|
-| `builds/water-tank.tap` | The program, packed. 76 s to load at normal tape speed |
+| `builds/water-tank.tap` | The program, packed. 79 s to load at normal tape speed |
 | `builds/water-tank.gif`, `.png` | One round at its measured speed; a sheet of 16 |
 
 It needs these tools, at the paths set at the top of `build.ps1`:
@@ -86,9 +86,9 @@ It needs these tools, at the paths set at the top of `build.ps1`:
   sparkle. Where two overlap, both show. Everything is white, so there is no
   colour clash.
 
-An update sorts the balls by x, visits each close pair, moves the balls and draws
-them into a buffer. It then waits for the start of a TV frame and copies the used
-part of each column to the screen. The glass is the same plain outline of 20 lines all
+An update takes two TV frames. It sorts the balls by x, visits each close pair and moves
+the balls. Then it copies the last picture to the screen, and draws the next one into a
+buffer. The glass is the same plain outline of 20 lines all
 the way round. Upright, it is a ready-made picture. Tipped, its lines are drawn anew in
 every update.
 Lists say which lines of the screen each column uses, in two parts, so that the space
@@ -97,36 +97,42 @@ between the left side and the balls is not copied.
 The glass can be partly off the left of the screen, so the picture buffer has 7 spare
 columns there that are never shown. The new glass is a copy of the ready-made picture,
 further up each time. While the old one is still leaving, the new one is always below
-it, so the two can be copied one after the other. The copy takes 0.7 of a
-frame on average and 0.93 at most, and the TV draws meanwhile. About a fifth of what
-changes is therefore seen one TV frame (0.02 s) later than the rest, which can look like
-a slight tear. To avoid that, the copy would have to wait for the TV, and there is not
-enough time to spare.
+it, so the two can be copied one after the other.
+
+**No tearing:** the TV draws the screen from the top down, 50 times a second. If a line is
+changed before the TV gets to it, that line is seen one TV frame before the rest. So each
+line is changed only after the TV has drawn it, and before it is drawn again. The balls are
+moved first, while the TV draws the top. The copy then starts with the columns that end
+highest: first the rim, then the rest, then the next glass below. Moving the balls takes a
+different time in every picture, but the same in every round, so
+`tools/harness/make_waits.py` measures in the finished program how long each copy must
+wait, and the program is assembled again with those waits.
 
 ## Speed
 
-A picture is due every 2 TV frames of 69,888 T-states (T). In that time the last one is
-copied to the screen and the next is worked out. Measured over a whole round, with
-contended memory counted:
+A picture is due every 2 TV frames of 69,888 T-states (T). In that time the
+balls are moved, the last picture is copied and the next is drawn. Measured over a whole
+round, with contended memory and the waits for the TV counted:
 
 | Phase | Frames a second | Mean | Slowest | Limit |
 |---|---|---|---|---|
-| New glass gets to its place | 25 | 0.62 frames | 0.81 | 2 |
-| Pour and settle | 25 | 1.01 | 1.44 | 2 |
-| Tip and rise, with the next glass | 25 | 1.67 | 1.90 | 2 |
+| New glass gets to its place | 25 | 1.22 frames | 1.76 | 2 |
+| Pour and settle | 25 | 1.43 | 1.78 | 2 |
+| Tip and rise, with the next glass | 25 | 1.75 | 1.93 | 2 |
 
-No picture is late. The one with least time to spare has about 7,300 T, or 5%.
+No picture is late. The one with least time to spare has about 5,000 T, or 3.6%.
 
 | Mean T in each part | Pour and settle | Tip and rise |
 |---|---|---|
-| Push the balls apart | 8,306 | 10,523 |
-| Move the balls | 11,326 | 9,573 |
-| Draw the balls | 10,616 | 16,101 |
-| Draw the glass | 12,560 | 24,708 |
-| Copy to the screen, clear the buffer | 24,987 | 51,037 |
-| Pour, sort, settings, sines | 2,142 | 4,694 |
-| Interrupt, main loop | 436 | 436 |
-| **Whole update** | **70,374** | **117,074** |
+| Push the balls apart | 8,398 | 10,416 |
+| Move the balls | 11,295 | 9,515 |
+| Draw the balls | 10,741 | 15,961 |
+| Draw the glass | 12,937 | 24,471 |
+| Wait for the TV | 29,850 | 2,191 |
+| Copy to the screen, clear the buffer | 24,652 | 54,684 |
+| Pour, sort, settings, sines | 2,067 | 4,626 |
+| Interrupt, main loop | 497 | 497 |
+| **Whole update** | **100,437** | **122,363** |
 
 To measure the parts again after a build, use Python 3.12. The numbers at the end are
 the first update, and how many: 0 82 is the first glass, 82 130 the pour, 212 121 the
@@ -143,16 +149,16 @@ tip.
 | 4000-5AFF | Screen | 6,912 |
 | 5B00-5BFF | Free but slow (contended) | 256 |
 | 5C00-6BFF | Picture of the glass, a page per column; slow | 4,096 |
-| 6C00-7EF7 | Tipped glass: lines used in each column, settings, places, some of its lines; slow | 4,856 |
-| 7EF8-7FFF | Free but slow | 264 |
-| 8000-842A | Code: main loop, balls | 1,067 |
-| 842B-8452 | Where the balls come in, and how fast | 40 |
-| 8453-87EC | Code that draws a ball, for 8 positions in a byte | 922 |
-| 87ED-93E0 | Code: the glass, the copy to the screen | 3,060 |
-| 93E1-94FF | Free | 287 |
+| 6C00-7F83 | Tipped glass: lines used in each column, settings, places, some of its lines; slow | 4,996 |
+| 7F84-7FFF | Free but slow | 124 |
+| 8000-844B | Code: main loop, balls | 1,100 |
+| 844C-8473 | Where the balls come in, and how fast | 40 |
+| 8474-880D | Code that draws a ball, for 8 positions in a byte | 922 |
+| 880E-94E0 | Code: the glass, the copy to the screen | 3,283 |
+| 94E1-94FF | Free | 31 |
 | 9500-9BFF | Spare columns to the left of the buffer, never shown | 1,792 |
 | 9C00-BBFF | Picture buffer, a page per column | 8,192 |
-| BC00-BFFF | Sines and cosines, for this angle and the next | 1,024 |
+| BC00-BFFF | Sines and cosines, for this angle and the next; the waits for the TV in the gaps | 1,024 |
 | C000-CFFF | Push tables, 8 pages each for x and y | 4,096 |
 | D000-D1FF | Density and pressure tables | 512 |
 | D200-D4FF | Where the glass stops a ball: left, right, floor | 768 |
@@ -164,17 +170,18 @@ tip.
 | F500-F6FF | End of the picture in each column, now and last time | 512 |
 | F700-F9FF | Where to draw a ball, by place across the screen | 768 |
 | FA00-FAFF | Columns of the buffer, counted from its spare ones | 256 |
-| FB00-FDEF | Free, but for the stack at the top | 752 |
+| FB00-FCFF | What to copy of each column of the tipped glass | 512 |
+| FD00-FDEF | Free, but for the stack at the top | 240 |
 | FDFD-FF00 | Interrupt jump and table | 260 |
 
 ## Loading
 
 The program fills 5C00-F1FF, 38,400 bytes with the gaps. `tools/tape/pack.py` packs it
-into 9,729, by replacing bytes that repeat earlier ones; its format borrows ideas from
+into 10,140, by replacing bytes that repeat earlier ones; its format borrows ideas from
 ZX0 by Einar Saukas. Tables that change evenly are packed as differences, the lines of
 the glass as differences from the picture before, and the pushes down are made from the
-pushes along. `src/unpack.asm` adds 225 bytes that unpack it over itself, in 0.99 s. Both
-load as one block at CC09.
+pushes along. `src/unpack.asm` adds 225 bytes that unpack it over itself, in 1.01 s. Both
+load as one block at CA6E.
 
 ## How it is tested
 
@@ -183,13 +190,17 @@ arithmetic as the Z80.
 
 - **Every update** of the first glass and two rounds: the place, speed and pressure of every ball and the
   whole screen are compared with the model. No difference is allowed. Every table is
-  compared too, and every picture must start with its TV frame. The data for the
+  compared too, and every update must start with its TV frame. The data for the
   glass must be unharmed at the end, as an interrupt during a read could damage it.
 - **Shaking:** 3 runs of 3,000 updates. Once the balls are poured, they get random
   shoves of up to 60, 120 and 250 for 2,000 updates; then the scene goes on, with
   shoves while the glass tips. The tipping glass itself pulls with 107 at most. The Z80
   must match the model, and no ball may leave the glass, stay in the same place as
   another or make a total overflow.
+- **Tearing:** for the first glass and a whole round, every line of the screen is read just
+  when the TV would draw it. In the frame of a copy all of the old picture must be seen,
+  and in the next all of the new one. With the waits set to 0, 144 of the 278 pictures
+  of a round fail. It still passes if the TV is 450 T (two lines) late.
 - **Tape:** the Spectrum's ROM loads the tape in the emulator, all other memory is filled
   with junk, and it must unpack to the same bytes. Two rounds then play, and every
   screen must be the one from the first test.
@@ -199,7 +210,7 @@ arithmetic as the Z80.
 | None: the scene | 64 | 23 | never | 0 |
 | 60 | 51 | 22 | never | 0 of 3,000 |
 | 120 | 66 | 25 | 2 updates | 0 |
-| 250 | 92 | 28 | 2 updates | 0 |
+| 250 | 92 | 28 | 2 updates | 5 |
 
 The emulator is SkoolKit's simulator, which counts T-states and models contended
 memory.
@@ -212,7 +223,9 @@ memory.
 - Every round is exactly the same, as nothing in it is random.
 - The balls are still moving a little when the glass starts to tip.
 - The balls overlap in the low corner of the tipped glass.
-- About a fifth of each change is seen 0.02 s late, which can look like a slight tear.
+- The waits for the TV fit this scene and the timing of a 48K Spectrum. After a change to
+  the scene the build measures them again. On a machine with other timing, such as a
+  128K, the picture could tear.
 - The sloping sides are slightly stepped, as the pixels are large.
 - It looks like a glass of balls, not one body of water.
 
@@ -251,6 +264,10 @@ memory.
   degrees, and the glass starts to tip gently. To make room, the glass is 80% of the
   size, with 20 balls, not 24. The edge of the rim used to jump by up to 6 pixels at
   each change. The tape takes 76 s. `baseline/smooth_before_after.gif` shows both.
+- **No tearing:** each picture is copied behind the TV's beam, so it is seen all at once. In
+  242 of 250 TV frames of the tip and rise the TV used to show parts of two pictures; now
+  in none. The pictures are the same, with the same 20 balls. The tape takes 79 s.
+  `baseline/tearing_before_after.gif` shows what the TV draws, at a quarter of the speed.
 
 ## Files
 

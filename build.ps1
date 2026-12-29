@@ -54,8 +54,14 @@ function Invoke-Assembler($source, $name) {
     }
 }
 
-# Pack the program, and add the code that unpacks it: that goes on the tape
+# How long each picture waits for the TV can only be measured in the finished
+# program, so assemble it, measure, and assemble it again with the waits
 Invoke-Assembler 'main.asm' 'water-tank'
+Invoke-Step 'Waits' $python @('tools/harness/make_waits.py',
+    'builds/water-tank.bin', 'builds/water-tank.sym', 'src/gen/waits.inc')
+Invoke-Assembler 'main.asm' 'water-tank'
+
+# Pack the program, and add the code that unpacks it: that goes on the tape
 Invoke-Step 'Pack' $python @('tools/tape/pack.py', 'builds/water-tank.bin',
     'builds/water-tank.sym', 'builds/packed.bin', 'src/gen/tape_set.inc')
 Invoke-Assembler 'src/unpack.asm' 'water-tank_tape'
@@ -80,6 +86,12 @@ foreach ($shove in 60, 120, 250) {      # the tipping glass pulls with 107
     $files += "shaking$shove"
     $jobs += Start-Step "shaking$shove" $python (
         @('tools/harness/test_shaking.py') + $program + '3000', "$shove", "$shove")
+}
+foreach ($part in 0, 160) {             # the first glass and a round
+    $files += "tearing$part"
+    $jobs += Start-Step "tearing$part" $python (
+        @('tools/harness/test_tearing.py') + $program + "$part" +
+        "$(if ($part) { $first + $round - $part } else { 160 })")
 }
 $files += 'tape'
 $jobs += Start-Step 'tape' $python (@('tools/harness/test_tape.py',

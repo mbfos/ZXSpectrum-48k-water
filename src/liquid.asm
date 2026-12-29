@@ -89,14 +89,12 @@ Make_Times:
 ;================================================================
 Liquid_Tick:
         LD      A, (Phase)
-        CP      2
-        JP      Z, Tick_Rise
-        LD      A, (Step)
-        OR      A
-        CALL    Z, Phase_Start
-        LD      A, (Phase)
         DEC     A
         JR      Z, .tip
+        RET     P                       ; a glass comes up: no balls
+        LD      A, (Step)
+        OR      A
+        CALL    Z, Start_Balls
         CALL    Add_Ball
         LD      A, (Step)
         SUB     TIP_AT - 2              ; it will tip soon
@@ -153,8 +151,27 @@ Tick_Move:
         CALL    Sort_Drops
         CALL    Push_Drops
         JP      Move_Drops
-Tick_Rise:                              ; a glass comes up: no balls
-        LD      (Pace), A               ; A = 2
+
+; Take the old balls away, and get ready to pour
+Start_Balls:
+        LD      HL, Drops
+        LD      C, 14
+.page
+        XOR     A
+        LD      L, A
+        LD      B, COUNT + 1
+.byte
+        LD      (HL), A
+        INC     L
+        DJNZ    .byte
+        INC     H
+        DEC     C
+        JR      NZ, .page
+        LD      (Count), A
+        LD      (Ceiling + 1), A        ; they come in from above
+        LD      (Tilt_Force + 1), A
+        LD      A, GRAVITY
+        LD      (Fall_Force + 1), A
         RET
 
 ;----------------------------------------------------------------

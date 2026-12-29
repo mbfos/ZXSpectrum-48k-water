@@ -76,6 +76,7 @@ def main():
         offset += len(code)
     (out / 'liquid_balls.bin').write_bytes(b''.join(balls))
     lines += make_glass_data.make(out)
+    (out / 'waits.inc').write_text('')  # make_waits.py fills it in
     (out / 'liquid_set.inc').write_text('\n'.join(lines) + '\n')
 
 

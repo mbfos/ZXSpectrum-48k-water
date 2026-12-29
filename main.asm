@@ -63,6 +63,17 @@ Code_Low        EQU     0xF700          ; by place across the screen: code for
 Code_High       EQU     0xF800          ; a ball there, low and high, and the
 Column_Page     EQU     0xF900          ; page of the buffer it starts in
 Guard_Page      EQU     0xFA00          ; the same, for places from the guard
+Part_Tops       EQU     0xFB00          ; what to copy of each column of a
+Part_Ends       EQU     0xFC00          ; tipped glass, indexed like Tops
+
+; How long to wait for the TV before a copy: see Wait_Beam. They are in the
+; gaps of Turn_Pages
+Pour_Waits      EQU     Turn_Pages + 0xB0
+Rim_Waits       EQU     Turn_Pages + 0x1B0
+Body_Waits      EQU     Turn_Pages + 0x2B0
+Follow_Waits    EQU     Turn_Pages
+        ASSERT  TURN_END <= 0xB0 && TIP_AT <= 0x50 + TURN_FROM
+        ASSERT  TIP_BY <= 0x50 + TURN_FROM && TIP_BY - RISE_WITH <= TURN_FROM
 Stack_Top       EQU     0xFDF0
 Int_Jump        EQU     0xFDFD
 Int_Table       EQU     0xFE00
@@ -94,36 +105,47 @@ Start:
         LD      (HL), WHITE
         LDIR
         CALL    Liquid_Init
-        LD      HL, 2                   ; phase 2, step 0
+        LD      HL, 2                   ; phase 2, step 0 is ready to be
+        LD      (Showing), HL           ; shown: there is nothing to draw
+        INC     H
         LD      (Phase), HL
         EI
 
 ;================================================================
 ; Main loop - for ever. The phases are: 0, the balls are poured in and
 ; settle; 1, the glass tips and rises off the screen, and the next one
-; follows; 2, that one gets to its place. An update takes two television
-; frames, and its picture is shown at the start of a frame
+; follows; 2, that one gets to its place.
+;
+; An update takes two television frames. First the balls are moved for the
+; next picture, while the TV draws the top of the screen. Then the last
+; picture is copied to the screen behind the TV's beam, so that all of it
+; is seen for the first time in the next frame, and not a part of it
+; before. Then the next one is drawn into the buffer.
 ;================================================================
+PACE            EQU     2               ; television frames per update
+
 Main_Loop:
-        CALL    Liquid_Tick
-        CALL    Liquid_Draw
-Wait_Frame:
-        LD      HL, Pace
-        LD      B, (HL)
         LD      HL, Shown
 .wait
         LD      A, (Frames)
         SUB     (HL)
-        CP      B
-        JR      NC, .ready
+        CP      PACE
+        JR      NC, Frame_Start
         HALT
         JR      .wait
-.ready
+Frame_Start:
         LD      A, (Frames)
         LD      (HL), A
+        CALL    Liquid_Tick
 Show_Now:
         CALL    Show
+Shown_Now:
+        LD      A, (Step)
+        OR      A
+        CALL    Z, Phase_Start
+        CALL    Liquid_Draw
         LD      HL, (Phase)             ; L = phase, H = step
+        LD      (Showing), HL
         LD      A, L
         ADD     A, LOW Phase_Lengths
         LD      E, A
@@ -142,7 +164,7 @@ Show_Now:
         LD      HL, 0
 .same_phase
         LD      (Phase), HL
-        JR      Main_Loop
+        JP      Main_Loop
 
 Phase_Lengths:
         DB      TIP_AT, TIP_BY, RISE_BY
@@ -157,6 +179,7 @@ Code_End:
         INCBIN  "liquid_pages.bin"
         ASSERT  $ == Glass_High
         INCLUDE "glass_strokes.inc"
+        INCLUDE "waits.inc"
 High_End        EQU     Vars            ; the program ends here
 
         ORG     Spans
@@ -181,7 +204,7 @@ column  DEFL    column + 1
         ORG     Vars
 Phase:          DS      1               ; what is going on: see Main_Loop
 Step:           DS      1               ; and its updates so far
-Pace:           DS      1               ; television frames per update
+Showing:        DS      2               ; the same for the picture to show next
 Frames:         DS      2               ; television frames
 Shown:          DS      1               ; frame of the last picture
 Count:          DS      1               ; balls so far

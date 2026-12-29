@@ -2,9 +2,10 @@
 
 Runs the finished program. After every update it compares every drop and
 the whole screen byte for byte, and times each stage with contended
-memory included. Copying a picture and working out the next one must be
-done before their frames are up, or that one would be late. It can save the screens, and how long each was
-shown.
+memory included. An update moves the balls for the next picture, copies
+the last one to the screen, and draws the next. All that must be done
+before its two frames are up, or a picture would be late. It can save the
+screens, and how long each was shown.
 """
 import faulthandler
 import json
@@ -17,9 +18,11 @@ sys.path[:0] = [str(ROOT / 'tools' / 'liquid'), str(Path(__file__).parent)]
 import liquid_model as lm  # noqa: E402
 from spectrum import FRAME, Spectrum, read_symbols  # noqa: E402
 
-STAGES = ('Liquid_Tick', 'Liquid_Draw', 'Wait_Frame', 'Show_Now')
+STAGES = ('Frame_Start', 'Show_Now', 'Shown_Now', 'Main_Loop')
+WORK = 'move', 'copy', 'draw'           # what is done from each to the next
 
-ON_TIME = 1000                          # T into a frame a picture may start
+ON_TIME = 1000                          # T into a frame an update may start
+PACE = 2                                # frames for each
 
 
 def compare(name, got, want, update):
@@ -98,45 +101,43 @@ def main():
     check_tables(zx, sym)
     glass = glass_data(zx, sym)
     liquid, frames, costs = lm.Liquid(), bytearray(), {}
-    shown, late, share, copying = [], 0, [], 0
+    liquid.tick()                       # the first picture is ready
+    ready, phase, starts, late = lm.draw(liquid), 'rise', [], 0
     for update in range(updates):
+        times = [zx.run_to(sym[STAGES[0]]), zx.run_to(sym[STAGES[1]])]
+        # The balls are now moved for the next picture
         liquid.tick()
-        begin = zx.time
-        times = [zx.run_to(sym[stage]) for stage in STAGES[1:-2]]
         compare('drops', drops(zx, sym)[:part(liquid)],
                 model_drops(liquid)[:part(liquid)], update)
-        pace = zx.mem[sym['Pace']]
-        times += [zx.run_to(sym[stage]) for stage in STAGES[-2:]]
-        times = [begin] + times + [zx.run_to(sym['Main_Loop'])]
-        phase = ('pour', 'tip', 'rise')[
-            (liquid.time > lm.TIP_AT) + (liquid.time > lm.RISE_AT)]
-        for stage, a, b in zip(STAGES, times, times[1:]):
-            costs.setdefault((phase, stage), []).append(b - a)
-        # A picture is due one pace after the last one began to be copied
-        share.append((phase, (copying + times[-3] - begin) / FRAME, pace))
-        copying = times[-1] - times[-2]
-        shown.append(times[-2])
-        if update:                      # each on its own frame, on time
-            late += (shown[-1] % FRAME > ON_TIME or
-                     round((shown[-1] - shown[-2]) / FRAME) != pace)
+        times.append(zx.run_to(sym[STAGES[2]]))
         screen = zx.screen()
-        compare('screen', screen[:-1], lm.draw(liquid), update)
+        compare('screen', screen[:-1], ready, update)
         frames += screen
         if any(zx.mem[sym['Buffer']:sym['Buffer'] + 32 * 256]):
             sys.exit(f'FAIL update {update}: buffer was not cleared')
+        times.append(zx.run_to(sym[STAGES[3]]))
+        ready = lm.draw(liquid)
+        for name, a, b in zip(WORK, times, times[1:]):
+            costs.setdefault((phase, name), []).append(b - a)
+        costs.setdefault((phase, 'all'), []).append(times[-1] - times[0])
+        phase = ('pour', 'tip', 'rise')[
+            (liquid.time > lm.TIP_AT) + (liquid.time > lm.RISE_AT)]
+        starts.append(times[0])
+        if update:                      # each on its own frame, on time
+            late += (starts[-1] % FRAME > ON_TIME or
+                     round((starts[-1] - starts[-2]) / FRAME) != PACE)
     compare('glass data', glass_data(zx, sym), glass, updates)
     print(f'PASS {updates} updates: every drop and the picture identical')
     for phase in 'pour', 'tip', 'rise':
-        some = [(cost, pace) for name, cost, pace in share if name == phase]
-        used, pace = [cost for cost, _ in some], some[-1][1]
-        print(f'  {phase:4s} {50 / pace:4.1f} fps: {sum(used) / len(used):.2f}'
-              f' frames mean, {max(used):.2f} worst, of {pace}')
-        for stage in STAGES:
-            values = costs[phase, stage]
-            if stage != 'Wait_Frame' and max(values) > 1000:
-                print(f'       {stage:13s} {sum(values) / len(values):7.0f} T,'
-                      f' worst {max(values):6d}')
-    gaps = [b - a for a, b in zip(shown, shown[1:])]
+        used = costs[phase, 'all']
+        print(f'  {phase:4s} {50 / PACE:4.1f} fps: '
+              f'{sum(used) / len(used) / FRAME:.2f} frames mean, '
+              f'{max(used) / FRAME:.2f} worst, of {PACE}')
+        for name in WORK:
+            values = costs[phase, name]
+            print(f'       {name}  {sum(values) / len(values):7.0f} T, '
+                  f'worst {max(values):6d}')
+    gaps = [b - a for a, b in zip(starts, starts[1:])]
     print(f'  late pictures: {late}; most push {liquid.most_push}, density '
           f'{liquid.most_density}')
     if len(sys.argv) > 4:

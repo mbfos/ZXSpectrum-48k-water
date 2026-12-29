@@ -12,7 +12,7 @@ import faulthandler
 import random
 import sys
 
-from test_liquid import compare, drops, glass_data, model_drops, part
+from test_liquid import PACE, compare, drops, glass_data, model_drops, part
 
 import liquid_model as lm
 from spectrum import FRAME, Spectrum, read_symbols
@@ -32,8 +32,9 @@ def main():
     zx.run_to(sym['Main_Loop'])
     glass = glass_data(zx, sym)
     liquid, work, together, longest = lm.Liquid(), [], {}, 0
-    copying = 0
     shove = left = 0
+    liquid.tick()                       # the first picture is ready
+    picture = lm.draw(liquid)
     for update in range(updates):
         if liquid.time == HOLD[1] and update < updates * 2 // 3:
             liquid.time = zx.mem[sym['Step']] = HOLD[0]
@@ -45,7 +46,7 @@ def main():
                 shove = rng.randint(-hardest, hardest)
                 left = rng.randint(3, 40)
             left -= 1
-        begin = zx.time
+        begin = zx.run_to(sym['Frame_Start'])
         # While it tips, the balls only move in every other update
         moves = now < lm.TIP_AT or (now - lm.TIP_AT) % 2
         if now < lm.RISE_AT and moves:
@@ -59,14 +60,13 @@ def main():
             liquid.tick(shove if lid else None)
         else:
             liquid.tick()
-        ready = zx.run_to(sym['Wait_Frame'])
-        pace = zx.mem[sym['Pace']]
+        zx.run_to(sym['Show_Now'])
         compare('balls', drops(zx, sym)[:part(liquid)],
                 model_drops(liquid)[:part(liquid)], update)
-        show = zx.run_to(sym['Show_Now'])
-        work.append((copying + ready - begin) / FRAME / pace)
-        copying = zx.run_to(sym['Main_Loop']) - show
-        compare('screen', zx.screen()[:-1], lm.draw(liquid), update)
+        zx.run_to(sym['Shown_Now'])     # the picture before
+        compare('screen', zx.screen()[:-1], picture, update)
+        picture = lm.draw(liquid)
+        work.append((zx.run_to(sym['Main_Loop']) - begin) / FRAME / PACE)
         places = {}
         for p in liquid.drops:
             spot = x, y = p.x >> 8, p.y >> 8

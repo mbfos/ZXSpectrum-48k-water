@@ -12,13 +12,13 @@ ART_TOP, ART_END = 32, 176              # lines of the picture that are kept
 SIDE_ROWS = range(lm.BELOW_RIM >> 3, (lm.WATER_END >> 3) - 1)
 # Balls whose pushes are worked out in the first of two pictures, by pose.
 # It does not change the result, only shares out the time
-SPLITS = [16] * lm.POSES
+SPLITS = [18] * 29 + [17] * 6 + [16] * 3 + [15] * 5 + [14] * 5 + [15] * 13
 assert max(SPLITS) < lm.COUNT
 assert len(SPLITS) == lm.POSES
 # Pictures from which a new list of lines used serves. More lists have fewer
 # lines in each, so less is copied, but they take memory
-CUTS = list(range(0, lm.TIP_BY, 6))
-WALL_FROM = 45                          # it leans to the right from here on
+CUTS = [0] + list(range(3, lm.TIP_BY, 6))
+WALL_FROM = 39                          # it leans to the right from here on
 TURN_FROM, TURN_END = 72, 176           # places of balls while it tips
 assert TURN_FROM <= lm.BELOW_RIM + lm.HIDDEN
 assert TURN_FROM <= min(lm.LEFT[TURN_FROM:TURN_END])
@@ -186,9 +186,13 @@ def make(out):
                  for n in range(8)) for col in picture]
     left, right = sides.index(False), sides[::-1].index(False)
     assert not any(sides[left:-right])
+    # Between the sides the picture is empty from the rim to the base
+    base = next(line for line in range(lm.BELOW_RIM, 192)
+                if any(col[line - ART_TOP] for col in picture[left:-right]))
     return [f'GUARD_FROM      EQU     {guard_from()}',
             f'TURN_FROM       EQU     {TURN_FROM}',
             f'TURN_END        EQU     {TURN_END}',
+            f'BASE_LINE       EQU     {base}',
             f'GUARD_COLUMNS   EQU     {lm.GUARD >> 3}',
             f'ART_LEFT        EQU     {left}',
             f'ART_RIGHT       EQU     {right}',
