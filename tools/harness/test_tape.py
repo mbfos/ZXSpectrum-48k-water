@@ -2,8 +2,8 @@
 
 The ROM's own loader reads the tape, and the program runs on from there.
 Every screen must be what test_liquid.py recorded, and those already
-match the Python model. The scene plays twice, to check that it starts
-again properly.
+match the Python model. They cover two rounds, to check that the scene
+goes on properly.
 """
 import contextlib
 import faulthandler
@@ -19,7 +19,6 @@ from skoolkit.snapshot import Snapshot
 from spectrum import CLOCK, FRAME, Spectrum, read_symbols
 
 RECORD = 6913                           # bytes in one saved screen
-ROUNDS = 2                              # times to watch the scene
 
 
 def tape_seconds(tape):
@@ -65,18 +64,17 @@ def main():
     """test_tape.py tape program.bin symbols frames"""
     tape = Path(sys.argv[1])
     sym = read_symbols(sys.argv[3])
-    zx = load_tape(tape, sys.argv[2], sym['Low_Start'], sym['Start'])
+    zx = load_tape(tape, sys.argv[2], sym['Start'], sym['Start'])
     begin = zx.time
     film = Path(sys.argv[4]).read_bytes()
     count = len(film) // RECORD
-    for play in range(ROUNDS):
+    zx.run_to(sym['Main_Loop'])
+    for n in range(count):
         zx.run_to(sym['Main_Loop'])
-        for n in range(count):
-            zx.run_to(sym['Restart' if n == count - 1 else 'Main_Loop'])
-            if zx.screen() != film[n * RECORD:(n + 1) * RECORD]:
-                sys.exit(f'FAIL tape: round {play}, update {n} is different')
-    print(f'PASS tape: loads in {tape_seconds(tape):.0f} s, and {ROUNDS} '
-          f'rounds of {count} updates look right '
+        if zx.screen() != film[n * RECORD:(n + 1) * RECORD]:
+            sys.exit(f'FAIL tape: update {n} is different')
+    print(f'PASS tape: loads in {tape_seconds(tape):.0f} s, and '
+          f'{count} updates look right '
           f'({(zx.time - begin) / FRAME / 50:.0f} s)')
 
 

@@ -17,8 +17,7 @@ sys.path[:0] = [str(ROOT / 'tools' / 'liquid'), str(Path(__file__).parent)]
 import liquid_model as lm  # noqa: E402
 from spectrum import FRAME, Spectrum, read_symbols  # noqa: E402
 
-STAGES = ('Sort_Drops', 'Push_Drops', 'Move_Drops', 'Liquid_Draw',
-          'Wait_Frame', 'Show_Now')
+STAGES = ('Liquid_Tick', 'Liquid_Draw', 'Wait_Frame', 'Show_Now')
 
 ON_TIME = 1000                          # T into a frame a picture may start
 
@@ -59,76 +58,74 @@ def check_tables(zx, sym):
     """Compare every table in memory, as the scene does not read it all."""
     levels = [sym['LEVEL_BASE'] + level for level in lm.LEVEL]
     want = [v % 256 for table in lm.PUSH_X + lm.PUSH_Y +
-            [lm.WEIGHT, levels, lm.FIRST_SWAYS, lm.SWAYS,
-             lm.LEFT, lm.RIGHT, lm.FLOOR] for v in table]
+            [lm.WEIGHT, levels, lm.LEFT, lm.RIGHT, lm.FLOOR] for v in table]
     compare('tables', zx.mem[sym['Pages']:sym['Pages'] + len(want)], want, 0)
 
 
 def glass_data(zx, sym):
-    """Return the glass in memory, without the counts that change.
+    """Return the picture, lines and code of the glass that are in memory.
 
-    An interrupt while SP reads the data could damage it.
+    An interrupt while SP reads data could damage it, and Show changes its
+    own code but must put it back.
     """
-    data = {i: zx.mem[i] for first, last in (
-        ('Glass_List', 'High_End'), ('Glass_Middle', 'Middle_End'),
-        ('Low_Start', 'Low_End')) for i in range(sym[first], sym[last])}
-    for shift in range(4):
-        glass = sym[f'Glass_{shift}']
-        for n in range(zx.mem[glass + sym['GLASS_COLUMNS']]):
-            del data[glass + sym['GLASS_SIZE'] + n * sym['SIDE_SIZE']
-                     + sym['SIDE_WET']]
-    return list(data.values())
+    out = zx.mem[sym['Glass_High']:sym['High_End']]
+    out += zx.mem[sym['Spans']:sym['Spans_End']]
+    for col in range(sym['ART_COLUMNS']):
+        start = sym['Art'] + col * 256 + sym['ART_LINE']
+        out += zx.mem[start:start + sym['ART_LINES']]
+    return out + zx.mem[sym['Show_Hidden']:sym['FILL_EXIT']]
 
 
 def main():
     """test_liquid.py program.bin symbols updates [frames times.json]"""
     sym = read_symbols(sys.argv[2])
     updates = int(sys.argv[3])
-    zx = Spectrum(sys.argv[1], sym['Low_Start'], sym['Start'])
+    zx = Spectrum(sys.argv[1], sym['Start'], sym['Start'])
     zx.run_to(sym['Main_Loop'])
     check_tables(zx, sym)
     glass = glass_data(zx, sym)
     liquid, frames, costs = lm.Liquid(), bytearray(), {}
-    work, shown, late = [], [], 0
+    work, shown, late, share = [], [], 0, []
     for update in range(updates):
-        if liquid.time == lm.END_AT:
-            liquid = lm.Liquid()
         liquid.tick()
         begin = zx.time
-        times = [zx.run_to(sym[stage]) for stage in STAGES]
+        times = [zx.run_to(sym[stage]) for stage in STAGES[1:-2]]
         compare('drops', drops(zx, sym), model_drops(liquid), update)
-        ended = liquid.time == lm.END_AT        # then it plays again
-        times.append(zx.run_to(sym['Restart' if ended else 'Main_Loop']))
-        for i, stage in enumerate(STAGES):
-            costs.setdefault(stage, []).append(times[i + 1] - times[i])
-        idle = times[5] - times[4]      # waiting for the television
+        pace = zx.mem[sym['Pace']]
+        times += [zx.run_to(sym[stage]) for stage in STAGES[-2:]]
+        times = [begin] + times + [zx.run_to(sym['Main_Loop'])]
+        phase = ('pour', 'tip', 'rise')[
+            (liquid.time > lm.TIP_AT) + (liquid.time > lm.RISE_AT)]
+        for stage, a, b in zip(STAGES, times, times[1:]):
+            costs.setdefault((phase, stage), []).append(b - a)
+        idle = times[-2] - times[-3]    # waiting for the television
         work.append(times[-1] - begin - idle)
-        if shown:
-            late += times[5] % FRAME > ON_TIME
-        shown.append(times[5])
+        share.append((phase, work[-1] / FRAME, pace))
+        shown.append(times[-2])
+        if update:                      # each on its own frame, on time
+            late += (shown[-1] % FRAME > ON_TIME or
+                     round((shown[-1] - shown[-2]) / FRAME) != pace)
         screen = zx.screen()
         compare('screen', screen[:-1], lm.draw(liquid), update)
         frames += screen
-        if any(zx.mem[sym['Buffer']:sym['Buffer'] + 32 * 256]):
+        if (liquid.time <= lm.RISE_AT and
+                any(zx.mem[sym['Buffer']:sym['Buffer'] + 32 * 256])):
             sys.exit(f'FAIL update {update}: buffer was not cleared')
-        if ended and update + 1 < updates:
-            zx.run_to(sym['Main_Loop'])
     compare('glass data', glass_data(zx, sym), glass, updates)
     print(f'PASS {updates} updates: every drop and the picture identical')
-    for stage, values in costs.items():
-        if stage != 'Wait_Frame':
-            print(f'  from {stage:13s} mean {sum(values) / updates:7.0f} T, '
-                  f'worst {max(values):6d} T')
-    mean, most = sum(work) / updates, max(work)
-    print(f'  work in an update: mean {mean:.0f} T = {mean / FRAME:.2f} '
-          f'frames, worst {most} T = {most / FRAME:.2f} (update '
-          f'{work.index(most)})')
+    for phase in 'pour', 'tip', 'rise':
+        some = [(cost, pace) for name, cost, pace in share if name == phase]
+        used, pace = [cost for cost, _ in some], some[-1][1]
+        print(f'  {phase:4s} {50 / pace:4.1f} fps: {sum(used) / len(used):.2f}'
+              f' frames mean, {max(used):.2f} worst, of {pace}')
+        for stage in STAGES:
+            values = costs[phase, stage]
+            if stage != 'Wait_Frame' and max(values) > 1000:
+                print(f'       {stage:13s} {sum(values) / len(values):7.0f} T,'
+                      f' worst {max(values):6d}')
     gaps = [b - a for a, b in zip(shown, shown[1:])]
-    print(f'  {50 * FRAME * len(gaps) / sum(gaps):.1f} fps; late pictures: '
-          f'{late}; most push {liquid.most_push}, density '
+    print(f'  late pictures: {late}; most push {liquid.most_push}, density '
           f'{liquid.most_density}')
-    over = [w for w in work if w > sym['PACE'] * FRAME]
-    print(f'  updates over {sym["PACE"]} frames: {len(over)}')
     if len(sys.argv) > 4:
         Path(sys.argv[4]).write_bytes(frames)
         Path(sys.argv[5]).write_text(json.dumps(gaps + gaps[-1:]))

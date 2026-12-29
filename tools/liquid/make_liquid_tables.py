@@ -3,7 +3,7 @@ import sys
 from pathlib import Path
 
 import liquid_model as lm
-import make_glass_code
+import make_glass_data
 
 INC_L, INC_H, DEC_L, RET = 0x2C, 0x24, 0x2D, 0xC9
 LOAD_A_HL, LOAD_HL_A, OR_BYTE = 0x7E, 0x77, 0xF6
@@ -56,8 +56,7 @@ def main():
     pages = []
     levels = [LEVEL_BASE + level for level in lm.LEVEL]
     for table in lm.PUSH_X + lm.PUSH_Y + [
-            lm.WEIGHT, levels, lm.FIRST_SWAYS, lm.SWAYS, lm.LEFT,
-            lm.RIGHT, lm.FLOOR]:
+            lm.WEIGHT, levels, lm.LEFT, lm.RIGHT, lm.FLOOR]:
         pages += table
     (out / 'liquid_pages.bin').write_bytes(bytes(v % 256 for v in pages))
     (out / 'liquid_pour.bin').write_bytes(
@@ -66,8 +65,8 @@ def main():
     balls = [ball_code(shift) for shift in range(8)]
     lines = [f'{name:15s} EQU     {getattr(lm, name)}' for name in (
         'COUNT', 'REACH', 'SIZE', 'BELOW_RIM', 'GRAVITY', 'TOP_SPEED',
-        'TOP_FALL', 'POUR_GAP', 'POUR_Y', 'POUR_VY', 'SLIDE_AT', 'END_AT',
-        'SWAY', 'WATER_END', 'HIDDEN', 'WHITE')]
+        'TOP_FALL', 'POUR_GAP', 'POUR_Y', 'POUR_VY', 'TIP_AT', 'POSES',
+        'HOLD', 'RISE_BY', 'WATER_END', 'HIDDEN', 'WHITE')]
     lines += [f'TOPS_PAGE       EQU     {TOPS_PAGE}',
               f'LEVEL_BASE      EQU     {LEVEL_BASE}']
     offset = 0
@@ -75,9 +74,7 @@ def main():
         lines.append(f'{f"BALL_{shift}":15s} EQU     {offset}')
         offset += len(code)
     (out / 'liquid_balls.bin').write_bytes(b''.join(balls))
-    for name, text in zip(('ends', 'left', 'right'),
-                          make_glass_code.make()):
-        (out / f'glass_{name}.inc').write_text('\n'.join(text) + '\n')
+    lines += make_glass_data.make(out)
     (out / 'liquid_set.inc').write_text('\n'.join(lines) + '\n')
 
 

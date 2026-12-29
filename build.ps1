@@ -9,7 +9,8 @@ Set-Location $PSScriptRoot
 $python = "$env:LOCALAPPDATA\Programs\Python\Python312\python.exe"  # SkoolKit
 $imagePython = 'C:\Python314\python.exe'                            # Pillow
 $speccy = 'C:\Users\Jeff\Desktop\Coding-Projects\Speccy'
-$updates = 564                          # one round of the scene: END_AT
+$round = 324                            # updates in a round: END_AT
+$updates = 2 * $round
 
 function Invoke-Step($name, $program, $arguments) {
     Write-Host "== $name"
@@ -55,14 +56,14 @@ Invoke-Step 'Compare with the Python model' $python @(
     'tools/harness/test_liquid.py', 'builds/water-tank.bin',
     'builds/water-tank.sym', "$updates", 'builds/water-tank_frames.bin',
     'builds/water-tank_times.json')
-Invoke-Step 'Tape' '.\bin2tap.exe' @('-a', '28672', '-r', '32768', '-c', '28671',
+Invoke-Step 'Tape' '.\bin2tap.exe' @('-a', '32768', '-r', '32768', '-c', '24575',
     '-b', '-n', 'water-tank', '-o', 'builds/water-tank.tap',
     'builds/water-tank.bin')
 Write-Host '== Shake the balls, load the tape and watch it, make the pictures'
 $program = 'builds/water-tank.bin', 'builds/water-tank.sym'
 $jobs = @()
 $files = @()
-foreach ($shove in 60, 120, 250) {      # the glass itself pushes with 22
+foreach ($shove in 60, 120, 250) {      # the tipping glass pushes with 60
     $files += "shaking$shove"
     $jobs += Start-Step "shaking$shove" $python (
         @('tools/harness/test_shaking.py') + $program + '3000', "$shove", "$shove")
@@ -72,8 +73,8 @@ $jobs += Start-Step 'tape' $python (@('tools/harness/test_tape.py',
     'builds/water-tank.tap') + $program + 'builds/water-tank_frames.bin')
 $files += 'pictures'
 $jobs += Start-Step 'pictures' $imagePython @('tools/harness/images.py',
-    'builds/water-tank_frames.bin', 'builds/water-tank.png', '8', '36', '16',
-    'builds/water-tank.gif', 'builds/water-tank_times.json')
+    'builds/water-tank_frames.bin', 'builds/water-tank.png', '10', '20', '16',
+    'builds/water-tank.gif', 'builds/water-tank_times.json', "$round")
 Wait-Steps $jobs $files
 Write-Host 'Built builds/water-tank.tap and builds/water-tank.gif'
 if ($Run) {
