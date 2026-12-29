@@ -12,6 +12,7 @@
 ; the page of the column. The tipped rim has its own, RIM_LIST further on.
 ;================================================================
 RIM_LIST        EQU     0x40
+RIM_ROWS        EQU     6               ; rows of a rim that comes up
 CLEAR_WORDS     EQU     (192 + HIDDEN) / 2      ; a whole column
 FILL_EXIT       EQU     Show_Rows + (WATER_END / 8) * ROW_CODE
 LOAD_A          EQU     0x3E            ; the code that starts a row
@@ -148,14 +149,37 @@ Tip_Settings:
 .pace
         LD      (Pace), A
         LD      D, 0
-        LD      HL, Rises
-        ADD     HL, DE
-        ADD     HL, DE
+        LD      L, E
+        LD      H, D
+        ADD     HL, HL
+        ADD     HL, HL
+        LD      BC, Rises
+        ADD     HL, BC
         LD      A, (HL)
         LD      (Turn_Up + 1), A        ; how far up the balls are
         INC     HL
         LD      A, (HL)
         LD      (Lifted), A             ; and the glass, in this pose
+        INC     HL
+        LD      A, (HL)
+        LD      (Gone_Left), A          ; how far to the left
+        INC     HL
+        LD      A, (HL)
+        LD      (Tip_Columns + 1), A
+        LD      A, E                    ; from which edge places count
+        CP      GUARD_FROM
+        LD      A, HIGH Column_Page
+        JR      C, .screen
+        LD      A, HIGH Guard_Page
+.screen
+        LD      (Turn_Page + 1), A
+        LD      (Lines_Page + 1), A
+        LD      A, E
+        CP      SHIFT_FROM
+        CALL    Z, Lines_Shift
+        LD      A, E
+        OR      A
+        CALL    Z, Lines_Plain
         LD      A, E
         RRCA
         RRCA
@@ -178,7 +202,10 @@ Tip_Settings:
         LD      B, (HL)
         INC     HL
         LD      (Spans_Now), BC
+        LD      A, (Gone_Left)
+        LD      B, A
         LD      A, (HL)
+        SUB     B
         LD      (Turn_Across + 1), A
         INC     HL
         LD      A, (HL)                 ; what pulls the balls
@@ -264,9 +291,14 @@ Make_Turns:
 ;================================================================
 Tip_Draw:
         LD      HL, (Spans_Now)
-        LD      E, HIGH Buffer
+Tip_Columns:
+        LD      E, 0
+        PUSH    DE
         CALL    Set_Spans
-        LD      E, HIGH Buffer + RIM_LIST
+        POP     DE
+        LD      A, E
+        ADD     A, RIM_LIST
+        LD      E, A
         CALL    Set_Spans
         LD      A, (Count)
         DEC     A
@@ -305,14 +337,15 @@ Turn_Up:
 Turn_Place:
         LD      HL, Code_Low
         LD      A, (HL)
-        LD      (.call + 1), A
+        LD      (Turn_Call + 1), A
         INC     H                       ; Code_High
         LD      A, (HL)
-        LD      (.call + 2), A
-        INC     H                       ; Column_Page
+        LD      (Turn_Call + 2), A
+Turn_Page:
+        LD      H, 0                    ; page of its first column
         LD      H, (HL)
         LD      L, D
-.call
+Turn_Call:
         CALL    0
 Turn_Next:
         DEC     C
@@ -328,7 +361,7 @@ Turn_Next:
 FLAT_SIZE       EQU     9
 STEEP_SIZE      EQU     14
 
-        MACRO   STROKES code, flat, left
+        MACRO   STROKES code, flat, left, table, start, shift, plain
         EXX
         LD      A, (HL)                 ; how many
         INC     HL
@@ -336,6 +369,42 @@ STEEP_SIZE      EQU     14
         JP      Z, .none
         LD      IXL, A
 .stroke
+start:
+        JP      plain                   ; or shift, once it goes left
+shift:
+        LD      A, (HL)                 ; x
+        INC     HL
+        SUB     IXH
+        LD      D, A
+        LD      A, (HL)                 ; line
+        INC     HL
+        SUB     C                       ; it has risen since
+        JP      C, .off_shift
+        LD      E, A
+        LD      B, (HL)                 ; length
+        INC     HL
+        LD      A, (HL)                 ; step
+        INC     HL
+        PUSH    BC
+        PUSH    DE
+        EXX
+        LD      E, A
+        POP     HL
+        POP     BC
+        LD      A, H                    ; the code for its first pixel
+        AND     7
+        ADD     A, LOW table
+        LD      (.fetch + 1), A
+.fetch
+        LD      A, (table)
+        LD      (.go + 1), A
+        LD      A, L
+        LD      L, H
+        LD      H, D                    ; and the page of its column
+        LD      H, (HL)
+        LD      L, A
+        JR      .ready
+plain:
         LD      D, (HL)                 ; page of its column
         INC     HL
         LD      A, (HL)                 ; line
@@ -358,6 +427,7 @@ STEEP_SIZE      EQU     14
         POP     BC
         EX      AF, AF'
         LD      E, A
+.ready
         IF !flat
         LD      A, L
         INC     A                       ; not beyond line 0
@@ -439,6 +509,7 @@ piece   DEFL    piece + 1
         JR      .none
 .off
         INC     HL
+.off_shift
         INC     HL
         INC     HL
         DEC     IXL
@@ -452,11 +523,39 @@ Tip_Lines:
         LD      HL, (Strokes_Now)
         LD      A, (Lifted)
         LD      C, A
+        LD      A, (Gone_Left)
+        LD      IXH, A
         EXX
-        STROKES Steep_Right, 0, 0
-        STROKES Steep_Left, 0, 1
-        STROKES Flat_Right, 1, 0
-        STROKES Flat_Left, 1, 1
+Lines_Page:
+        LD      D, 0                    ; not C: the lines POP BC
+        STROKES Steep_Right, 0, 0, Pixels_0, Start_0, Shift_0, Plain_0
+        STROKES Steep_Left, 0, 1, Pixels_1, Start_1, Shift_1, Plain_1
+        STROKES Flat_Right, 1, 0, Pixels_2, Start_2, Shift_2, Plain_2
+        STROKES Flat_Left, 1, 1, Pixels_3, Start_3, Shift_3, Plain_3
+        RET
+
+; Choose how the data of the lines are read. While the glass only rises,
+; they have the page of a line's first column, and the code for its first
+; pixel. Once it goes left as well, they have its place across
+Lines_Plain:
+        LD      HL, Plain_0
+        LD      (Start_0 + 1), HL
+        LD      HL, Plain_1
+        LD      (Start_1 + 1), HL
+        LD      HL, Plain_2
+        LD      (Start_2 + 1), HL
+        LD      HL, Plain_3
+        LD      (Start_3 + 1), HL
+        RET
+Lines_Shift:
+        LD      HL, Shift_0
+        LD      (Start_0 + 1), HL
+        LD      HL, Shift_1
+        LD      (Start_1 + 1), HL
+        LD      HL, Shift_2
+        LD      (Start_2 + 1), HL
+        LD      HL, Shift_3
+        LD      (Start_3 + 1), HL
         RET
 
 ; Set the lines used in each column by the glass, in Tops and Lows. HL =
@@ -729,17 +828,59 @@ Tip_Next:
         SUB     RISE_WITH               ; does the next glass follow?
         RET     C
         LD      HL, Belows_Tip
-        JR      Show_Below
+        CALL    Set_Below
+        LD      C, ART_FIRST
+        LD      A, ART_FIRST + ART_LEFT
+        CALL    Rise_Columns
+        LD      C, ART_FIRST + ART_COLUMNS - ART_RIGHT
+        LD      A, ART_FIRST + ART_COLUMNS
+        CALL    Rise_Columns
+        LD      A, (Rise_Row + 1)       ; stop below the rim
+        ADD     A, RIM_ROWS * 2
+        CP      (192 + HIDDEN) / 4
+        JR      NC, .whole              ; it is not all up yet
+        ADD     A, LOW Copy_List
+        LD      L, A
+        LD      H, HIGH Copy_List
+        LD      A, (HL)
+        INC     L
+        LD      H, (HL)
+        LD      L, A
+        LD      IX, Rise_Done
+        LD      (HL), 0xDD              ; JP (IX), in place of LD A, n
+        INC     HL
+        LD      A, (HL)
+        LD      (HL), 0xE9
+        PUSH    HL
+        PUSH    AF
+        CALL    .whole
+        POP     AF
+        POP     HL
+        LD      (HL), A
+        DEC     HL
+        LD      (HL), LOAD_A
+        RET
+.whole
+        LD      C, ART_FIRST + ART_LEFT
+        LD      A, ART_FIRST + ART_COLUMNS - ART_RIGHT
+        JR      Rise_Columns
 
 ;----------------------------------------------------------------
 ; The next glass comes up. Its picture is copied from further down each
 ; time, always from the row where it starts. Above it in memory all is zero.
-; It is below the glass that leaves, so it can be copied after that one
+; It is below the glass that leaves, so it can be copied after that one.
+; Until that has gone, only the rim is copied between the sides, as the
+; rest is empty there; the base is still below the screen
 ;----------------------------------------------------------------
 Show_Rise:
         LD      A, (Step)
         LD      HL, Belows
-Show_Below:                             ; HL = list, A = place in it
+        CALL    Set_Below
+        LD      C, ART_FIRST
+        LD      A, ART_FIRST + ART_COLUMNS
+        JR      Rise_Columns
+
+Set_Below:                              ; HL = list, A = place in it
         LD      C, A
         LD      B, 0
         ADD     HL, BC
@@ -762,7 +903,12 @@ Show_Below:                             ; HL = list, A = place in it
         ADD     A, 8
 .part_row
         LD      (Rise_Line + 1), A
-        LD      C, ART_FIRST
+        RET
+
+; Copy columns C to A - 1 of it
+Rise_Columns:
+        LD      (Rise_End + 1), A
+        LD      (Rise_Stack + 1), SP
 Rise_Column:
         LD      DE, 0
         LD      A, C
@@ -775,10 +921,12 @@ Rise_Row:
         LD      A, 0
         JP      Enter_Rows
 Rise_Done:
-        LD      SP, (Show_Stack + 1)
+Rise_Stack:
+        LD      SP, 0
         INC     C
         LD      A, C
-        CP      ART_FIRST + ART_COLUMNS
+Rise_End:
+        CP      0
         JR      NZ, Rise_Column
         RET
 
@@ -883,6 +1031,28 @@ Ball_List:
         DW      Balls + BALL_0, Balls + BALL_1, Balls + BALL_2
         DW      Balls + BALL_3, Balls + BALL_4, Balls + BALL_5
         DW      Balls + BALL_6, Balls + BALL_7
+
+; Low byte of the code for a line, by its first pixel in a byte
+Pixels_0:
+        DB      LOW (Steep_Right + 0 * STEEP_SIZE), LOW (Steep_Right + 1 * STEEP_SIZE)
+        DB      LOW (Steep_Right + 2 * STEEP_SIZE), LOW (Steep_Right + 3 * STEEP_SIZE)
+        DB      LOW (Steep_Right + 4 * STEEP_SIZE), LOW (Steep_Right + 5 * STEEP_SIZE)
+        DB      LOW (Steep_Right + 6 * STEEP_SIZE), LOW (Steep_Right + 7 * STEEP_SIZE)
+Pixels_1:
+        DB      LOW (Steep_Left + 7 * STEEP_SIZE), LOW (Steep_Left + 6 * STEEP_SIZE)
+        DB      LOW (Steep_Left + 5 * STEEP_SIZE), LOW (Steep_Left + 4 * STEEP_SIZE)
+        DB      LOW (Steep_Left + 3 * STEEP_SIZE), LOW (Steep_Left + 2 * STEEP_SIZE)
+        DB      LOW (Steep_Left + 1 * STEEP_SIZE), LOW (Steep_Left + 0 * STEEP_SIZE)
+Pixels_2:
+        DB      LOW (Flat_Right + 0 * FLAT_SIZE), LOW (Flat_Right + 1 * FLAT_SIZE)
+        DB      LOW (Flat_Right + 2 * FLAT_SIZE), LOW (Flat_Right + 3 * FLAT_SIZE)
+        DB      LOW (Flat_Right + 4 * FLAT_SIZE), LOW (Flat_Right + 5 * FLAT_SIZE)
+        DB      LOW (Flat_Right + 6 * FLAT_SIZE), LOW (Flat_Right + 7 * FLAT_SIZE)
+Pixels_3:
+        DB      LOW (Flat_Left + 7 * FLAT_SIZE), LOW (Flat_Left + 6 * FLAT_SIZE)
+        DB      LOW (Flat_Left + 5 * FLAT_SIZE), LOW (Flat_Left + 4 * FLAT_SIZE)
+        DB      LOW (Flat_Left + 3 * FLAT_SIZE), LOW (Flat_Left + 2 * FLAT_SIZE)
+        DB      LOW (Flat_Left + 1 * FLAT_SIZE), LOW (Flat_Left + 0 * FLAT_SIZE)
         ASSERT  HIGH $ == HIGH Clear_Lines
 
 Art_Sides:

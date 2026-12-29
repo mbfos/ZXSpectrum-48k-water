@@ -40,6 +40,7 @@ THICK, BASE = 4, 11                     # glass at the sides, and below
 BELOW_RIM = 32                          # first row under the rim's front
 WATER_END = 168                         # first line below the balls
 HIDDEN = 16                             # lines above the screen
+GUARD = 56                              # pixels to its left, never shown
 
 GRAVITY = 24                            # 0.09 pixels per update squared
 TOP_SPEED, TOP_FALL = 3, 5              # pixels per update, along and down
@@ -68,6 +69,8 @@ END_AT = RISE_AT + RISE_BY
 # them turns further than the glass, or else they hardly slide.
 TIP_GRAVITY, LEAD = 60, 2.0
 PIVOT = MIDDLE, 95 + HIDDEN             # the glass turns about this place
+LEFT_FROM, LEFT_BY = 34, 104            # update when it also goes left; how
+                                        # far, so that its lip is at the pour
 
 STIFFNESS, NEAR, REST = 1.0, 12.0, 1.0
 FORCE = 2.0                             # overall strength of the pushes
@@ -184,6 +187,11 @@ PULL_DOWN = [_round(TIP_GRAVITY * math.cos(a)) for a in _PULL]
 # its place the next one still is, by TV frame. That one slows down
 _ALL = POSES * HOLD
 LIFTED = [_round(205 * (n / _ALL) ** 2.1) for n in range(1, TIP_BY + 1)]
+
+# How far it has gone to the left as well, by update
+LEFT_GONE = [_round(LEFT_BY * (max(0, n - LEFT_FROM)
+                               / (TIP_BY - 1 - LEFT_FROM)) ** 1.7)
+             for n in range(TIP_BY)]
 
 
 def _below(frame):
@@ -399,7 +407,7 @@ def places(liquid):
     tipped = done - TIP_AT
     n = tipped // HOLD
     return [(times(p.x >> 8, COSINES[n]) - times(p.y >> 8, SINES[n])
-             + ACROSS[n],
+             + ACROSS[n] - LEFT_GONE[tipped],
              times(p.x >> 8, SINES[n]) + times(p.y >> 8, COSINES[n])
              - UP[n] - LIFTED[tipped]) for p in liquid.drops]
 
@@ -415,8 +423,9 @@ def draw(liquid):
             lines, end = glass_lines(below), below & ~7
         for stroke in STROKES[tipped // HOLD]:
             for x, line in stroke_pixels(stroke, LIFTED[tipped]):
-                assert 0 <= x < 256 and line < end + HIDDEN
-                if line >= HIDDEN:
+                x -= LEFT_GONE[tipped]
+                assert -GUARD <= x < 256 and line < end + HIDDEN
+                if line >= HIDDEN and x >= 0:
                     lines[line - HIDDEN] |= 1 << 255 - x
     else:
         lines = glass_lines(BELOW[done - RISE_AT] if done >= RISE_AT else 0)
@@ -424,11 +433,11 @@ def draw(liquid):
     for x, y in places(liquid) if done < RISE_AT else []:         # where balls overlap, both show
         if y < 0:                       # out of the buffer
             continue
-        assert 0 <= x <= 256 - SIZE and y <= end + HIDDEN - SIZE
+        assert -GUARD <= x < 256 - GUARD and y <= end + HIDDEN - SIZE
         for line, row in enumerate(BALL, y - HIDDEN):
             if line >= 0:
                 bits = int(row.replace('.', '0').replace('#', '1'), 2)
-                lines[line] |= bits << 256 - SIZE - x
+                lines[line] |= (bits << 256 - SIZE - x) & (1 << 256) - 1
     screen = bytearray(6144)
     for y, line in enumerate(lines):
         start = (y & 0xC0) << 5 | (y & 7) << 8 | (y & 0x38) << 2

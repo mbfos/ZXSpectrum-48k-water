@@ -22,6 +22,17 @@ Liquid_Init:
         LDIR
         LD      HL, Times_Low           ; 16 times a signed push
         CALL    Make_Times
+        LD      HL, Guard_Page          ; page for places from the guard
+.guard
+        LD      A, L
+        RRCA
+        RRCA
+        RRCA
+        AND     31
+        ADD     A, HIGH Buffer - GUARD_COLUMNS
+        LD      (HL), A
+        INC     L
+        JR      NZ, .guard
         LD      HL, Code_Low            ; for each place across the screen:
 .place                                  ; the code for a ball there, and
         LD      A, L                    ; the page of its first column

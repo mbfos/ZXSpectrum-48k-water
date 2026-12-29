@@ -7,9 +7,10 @@ One round takes 280 updates, 12.8 seconds:
 
 1. **The balls are poured in** from the side, one every 4 updates, and settle (170
    updates).
-2. **The glass tips and rises** off the top of the screen, and the balls run into its
-   low corner (81). An empty glass follows it up from below, so the screen is never
-   empty.
+2. **The glass tips and rises** and swings to the left, off the top left of the screen,
+   and the balls run into its low corner (81). Its lip ends up where the next pour
+   comes from, so that the balls fall into the middle of the next glass. An empty
+   glass follows it up from below, so the screen is never empty.
 3. **The new glass gets to its place** (29), and the same 30 balls are poured into it.
 
 The first glass comes up alone, in 82 updates.
@@ -34,7 +35,7 @@ first error, warning or failed test.
 
 | Output | What it is |
 |---|---|
-| `builds/water-tank.tap` | The program. 107 s to load at normal tape speed |
+| `builds/water-tank.tap` | The program. 110 s to load at normal tape speed |
 | `builds/water-tank.gif`, `.png` | One round at its measured speed; a sheet of 16 |
 
 It needs these tools, at the paths set at the top of `build.ps1`:
@@ -79,7 +80,9 @@ An update sorts the balls by x, visits each close pair, moves the balls and draw
 them into a buffer. It then waits for the start of a TV frame and copies the used
 part of each column to the screen. The glass is the same plain outline of 26 lines all
 the way round. Upright, it is a ready-made picture; tipped, its lines are drawn anew
-in every update. The new glass is a copy of that picture, further up each
+in every update. The glass can be partly off the left of the
+screen, so the picture buffer has 7 spare columns there that are never shown. The new
+glass is a copy of that picture, further up each
 time. While the old one is still leaving, the new one is always below it, so the two
 can be copied one after the other.
 The copy takes up to 1.5 frames, so the TV's beam can pass it, and a moving glass may
@@ -94,22 +97,22 @@ An update must fit in its TV frames of 69,888 T-states (T): 2 for 25 a second, 3
 |---|---|---|---|---|
 | New glass gets to its place | 25 | 0.92 frames | 1.16 | 2 |
 | Pour and settle | 25 | 1.28 | 1.92 | 2 |
-| Tip and rise, with the next glass | 16.7 | 2.83 | 2.98 | 3 |
+| Tip and rise, with the next glass | 16.7 | 2.78 | 2.99 | 3 |
 
 **One update in each round is slower on purpose.** The first tipped picture replaces
-all of the upright one, which takes 3.55 frames with the update around it, so the next
+all of the upright one, which takes 3.56 frames with the update around it, so the next
 picture has 4 frames, 0.08 s. No other picture is late.
 
 | Mean T in each part | Pour and settle | Tip and rise |
 |---|---|---|
 | Push the balls apart | 14,887 | 34,354 |
 | Move the balls | 15,819 | 24,120 |
-| Draw the balls | 14,786 | 23,317 |
-| Draw the glass | 11,493 | 35,003 |
-| Copy to the screen, clear the buffer | 29,129 | 75,947 |
-| Pour, sort, settings, sines | 3,074 | 4,713 |
-| Interrupt, main loop | 616 | 768 |
-| **Whole update** | **89,803** | **198,222** |
+| Draw the balls | 14,786 | 23,386 |
+| Draw the glass | 11,493 | 35,949 |
+| Copy to the screen, clear the buffer | 29,129 | 70,655 |
+| Pour, sort, settings, sines | 3,074 | 4,901 |
+| Interrupt, main loop | 616 | 766 |
+| **Whole update** | **89,802** | **194,131** |
 
 To measure the parts again after a build, use Python 3.12. The numbers at the end are
 the first update, and how many: 0 82 is the first glass, 82 170 the pour, 252 81 the
@@ -126,28 +129,29 @@ tip.
 | 4000-5AFF | Screen | 6,912 |
 | 5B00-5BFF | Free but slow (contended) | 256 |
 | 5C00-6FFF | Picture of the glass, a page per column; slow | 5,120 |
-| 7000-7FFF | Free but slow | 4,096 |
-| 8000-83D5 | Code: main loop, balls | 982 |
-| 83D6-8411 | Where the balls come in, and how fast | 60 |
-| 8412-87AB | Code that draws a ball, for 8 positions in a byte | 922 |
-| 87AC-92C4 | Code: the glass, the copy to the screen | 2,841 |
-| 92C5-95FF | Free once running; the tape loads data at 92C5-C54F | 827 |
-| 9600-B5FF | Picture buffer, a page per column | 8,192 |
-| B600-B9FF | Sines and cosines, for this angle and the next | 1,024 |
-| BA00-BF7F | Tipped glass: the lines used in each column | 1,408 |
-| BF80-BFFF | Free | 128 |
+| 7000-75A5 | Tipped glass: the lines used in each column; slow | 1,446 |
+| 75A6-7FFF | Free but slow | 2,650 |
+| 8000-83E4 | Code: main loop, balls | 997 |
+| 83E5-8420 | Where the balls come in, and how fast | 60 |
+| 8421-87BA | Code that draws a ball, for 8 positions in a byte | 922 |
+| 87BB-94E4 | Code: the glass, the copy to the screen | 3,370 |
+| 94E5-94FF | Free once running; the tape loads data at 94E5-C786 | 27 |
+| 9500-9BFF | Spare columns to the left of the buffer, never shown | 1,792 |
+| 9C00-BBFF | Picture buffer, a page per column | 8,192 |
+| BC00-BFFF | Sines and cosines, for this angle and the next | 1,024 |
 | C000-CFFF | Push tables, 8 pages each for x and y | 4,096 |
 | D000-D1FF | Density and pressure tables | 512 |
 | D200-D4FF | Where the glass stops a ball: left, right, floor | 768 |
-| D500-DF4A | Tipped glass: its lines, settings, how far each glass has risen | 2,635 |
-| DF4B-E2FF | Free | 949 |
+| D500-DF3B | Tipped glass: its lines, settings, how far each glass has moved | 2,620 |
+| DF3C-E2FF | Free | 964 |
 | E300-E3FF | Top of the picture in each column | 256 |
 | E400-F1FF | Balls, a page per property, 30 bytes of each used | 3,584 |
 | F200-F2FF | Variables, tops of the last picture | 256 |
 | F300-F4FF | Table of 16 times a push | 512 |
 | F500-F6FF | End of the picture in each column, now and last time | 512 |
 | F700-F9FF | Where to draw a ball, by place across the screen | 768 |
-| FA00-FDEF | Free, but for the stack at the top | 1,008 |
+| FA00-FAFF | Columns of the buffer, counted from its spare ones | 256 |
+| FB00-FDEF | Free, but for the stack at the top | 752 |
 | FDFD-FF00 | Interrupt jump and table | 260 |
 
 ## How it is tested
@@ -170,9 +174,9 @@ arithmetic as the Z80.
 | Shoves up to | Largest push total (limit 127) | Density (limit 255) | Two balls in one place | Late |
 |---|---|---|---|---|
 | None: the scene | 44 | 16 | never | 0 |
-| 60 | 60 | 22 | 1 update | 21 of 3,000 |
-| 120 | 73 | 24 | 1 update | 78 |
-| 250 | 90 | 29 | 3 updates | 546 |
+| 60 | 60 | 22 | 1 update | 23 of 3,000 |
+| 120 | 73 | 24 | 1 update | 74 |
+| 250 | 90 | 29 | 3 updates | 561 |
 
 The emulator is SkoolKit's simulator, which counts T-states and models contended
 memory.
@@ -209,6 +213,8 @@ memory.
   `baseline/outline_before_after.gif` shows both.
 - **No gap:** the next glass follows the old one up. It used to wait until that one had
   gone. `baseline/follow_before_after.gif` shows both.
+- **Swing:** the glass also goes to the left as it leaves, to where the pour comes from.
+  The tape takes 110 s. `baseline/swing_before_after.gif` shows both.
 
 ## Files
 

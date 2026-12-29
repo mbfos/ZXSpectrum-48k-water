@@ -30,9 +30,10 @@ PAGES_SIZE      EQU     0x1500
 ; Work space, not on the tape. The picture of the glass has a page for each
 ; column. It is in memory that is slow while the TV draws
 Art             EQU     0x5C00
-Buffer          EQU     0x9600          ; a page for each screen column
-Turn_Pages      EQU     0xB600          ; sines and cosines, for two poses
-Spans           EQU     0xBA00          ; columns of the tipped glass
+Spans           EQU     0x7000          ; columns of the tipped glass; slow too
+Buffer          EQU     0x9C00          ; a page for each screen column; before
+                                        ; it, GUARD_COLUMNS that never show
+Turn_Pages      EQU     0xBC00          ; sines and cosines, for two poses
 Tops            EQU     TOPS_PAGE * 256 ; first line drawn, by buffer page
 Drops           EQU     0xE400          ; one page per property
 Drop_X          EQU     Drops           ; whole pixels
@@ -55,6 +56,7 @@ Lows_Were       EQU     0xF600          ; and in the picture on the screen
 Code_Low        EQU     0xF700          ; by place across the screen: code for
 Code_High       EQU     0xF800          ; a ball there, low and high, and the
 Column_Page     EQU     0xF900          ; page of the buffer it starts in
+Guard_Page      EQU     0xFA00          ; the same, for places from the guard
 Stack_Top       EQU     0xFDF0
 Int_Jump        EQU     0xFDFD
 Int_Table       EQU     0xFE00
@@ -85,7 +87,7 @@ Start:
         LD      DE, Pages
         LD      BC, High_End - Pages
         LDIR
-        LD      HL, Loaded_Spans        ; last, as this covers what was read
+        LD      HL, Loaded_Spans
         LD      DE, Spans
         LD      BC, Spans_End - Spans
         LDIR
@@ -181,9 +183,9 @@ High_End:
 Loaded_Art:
         INCBIN  "glass_art.bin"
 Tape_End:
-        ASSERT  Code_End <= Buffer && Loaded_Art <= Pages
-        ASSERT  Buffer + 32 * 256 <= Turn_Pages && Turn_Pages + 0x400 <= Spans
-        ASSERT  Spans_End <= Pages && Loaded_Pages <= Spans
+        ASSERT  Code_End <= Buffer - GUARD_COLUMNS * 256 && Loaded_Art <= Pages
+        ASSERT  Buffer + 32 * 256 <= Turn_Pages && Turn_Pages + 0x400 <= Pages
+        ASSERT  Spans_End <= Start
         ASSERT  High_End <= Tops
         ASSERT  HIGH Push_X == 2 * LEVEL_BASE && (HIGH Push_X & 0x0F) == 0
 
@@ -195,6 +197,7 @@ Frames:         DS      2               ; television frames
 Shown:          DS      1               ; frame of the last picture
 Count:          DS      1               ; balls so far
 Lifted:         DS      1               ; lines risen since the pose began
+Gone_Left:      DS      1               ; pixels to the left, less the guard
 Strokes_Now:    DS      2               ; the lines of the pose
 Spans_Now:      DS      2               ; and the lines they use, by column
         ASSERT  $ <= Tops_Were + HIGH Buffer    ; Tops_Were uses the page
