@@ -1,0 +1,44 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "1. Build and test water-tank",
+            "type": "process",
+            "command": "powershell",
+            "args": [
+                "-NoProfile",
+                "-ExecutionPolicy", "Bypass",
+                "-File", "${workspaceFolder}/build.ps1"
+            ],
+            "group": "build",
+            "problemMatcher": {
+                "owner": "sjasmplus",
+                "fileLocation": ["relative", "${workspaceFolder}"],
+                "pattern": {
+                    "regexp": "^(.*?)\\((\\d+)\\):\\s+(error|warning):\\s+(.*)$",
+                    "file": 1,
+                    "line": 2,
+                    "severity": 3,
+                    "message": 4
+                }
+            }
+        },
+        {
+            "label": "2. Build & Run",
+            "type": "process",
+            "command": "C:/Users/Jeff/Desktop/Coding-Projects/Speccy/Speccy.exe",
+            "args": [
+                "-48",
+                "-fasttap",
+                "${workspaceFolder}/builds/water-tank.tap"
+            ],
+            "dependsOn": "1. Build and test water-tank",
+            "dependsOrder": "sequence",
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            },
+            "problemMatcher": []
+        }
+    ]
+}
