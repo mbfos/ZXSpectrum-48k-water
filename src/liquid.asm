@@ -194,14 +194,12 @@ Add_Ball:
         LD      (HL), C
         INC     H
         LD      (HL), 1
-        LD      H, HIGH Drop_VX7        ; speed / 128
-        LD      (HL), 3
         LD      H, HIGH Drop_VY
         LD      (HL), LOW POUR_VY
         INC     H
         LD      (HL), HIGH POUR_VY
-        LD      H, HIGH Drop_VY7
-        LD      (HL), POUR_VY / 128
+        LD      H, HIGH Drop_VY9
+        LD      (HL), POUR_VY / 512     ; along, that is 0
         RET
 
 ;----------------------------------------------------------------
@@ -244,7 +242,7 @@ Sort_Drops:
         SWAP    1                       ; x
         SWAP    2                       ; y; density is zero now
         SWAP    1                       ; pressure level
-        SWAP    2                       ; speed / 128 along; push is zero
+        SWAP    2                       ; speed / 512 along; push is zero
         SWAP    2                       ; and down
         SWAP    1                       ; fractions
         SWAP    1
@@ -291,9 +289,9 @@ Sort_Drops:
         LD      L, C
         ADD     A, (HL)
         LD      D, A                    ; page for the pair's pressure
-        INC     H                       ; Drop_VX7
+        INC     H                       ; Drop_VX9
         LD      A, (DE)
-        SUB     (HL)                    ; friction: 1/4 of the difference
+        SUB     (HL)                    ; friction: 1/32 of the difference
         LD      L, B
         ADD     A, (HL)
         LD      IXL, A                  ; the push along x
@@ -305,7 +303,7 @@ Sort_Drops:
         LD      A, (HL)
         ADD     A, IXL
         LD      (HL), A
-        INC     H                       ; Drop_VY7
+        INC     H                       ; Drop_VY9
         SET     3, D                    ; Push_Y is 8 pages on
         LD      A, (DE)
         IF up
@@ -497,11 +495,10 @@ Ceiling:
         LD      (HL), E
         INC     H
         LD      (HL), D
-        LD      H, HIGH small           ; speed / 128, for friction
-        LD      A, E
-        ADD     A, A
+        LD      H, HIGH small           ; speed / 512, for friction
         LD      A, D
-        RLA
+        SRA     A
+        ASSERT  DRAG == 9
         LD      (HL), A
         JR      .done
 .too_fast
@@ -510,28 +507,64 @@ Ceiling:
         JR      Z, .speed_ok
         LD      DE, -top * 256
         JR      .speed_ok
-.too_low                                ; stop at the glass
+.too_low                                ; back to the glass, and bounce
         LD      A, (.first + 1)
         JR      .stop
 .too_high
         LD      A, (.last + 1)
 .stop
         LD      (HL), A
-        LD      DE, 0
         LD      H, HIGH low
-        LD      (HL), D
+        LD      (HL), 0
+        CALL    Bounce
         JR      .placed
 .done
         ENDM
+
+; Turn speed DE round, and take off 1/4. A slow ball stops instead
+Bounce:
+        LD      A, D
+        OR      A
+        LD      A, E
+        JR      NZ, .not_low
+        CP      LEAST_BOUNCE
+        JR      C, .stop
+.not_low
+        INC     D
+        DEC     D
+        JP      P, .bounce              ; so is it from -1 to -LEAST_BOUNCE?
+        INC     D
+        JR      NZ, .negative
+        CP      257 - LEAST_BOUNCE
+        JR      NC, .stop
+.negative
+        DEC     D
+.bounce
+        LD      B, D                    ; speed / 4 - speed
+        LD      C, E
+        SRA     B
+        RR      C
+        SRA     B
+        RR      C
+        LD      A, C
+        SUB     E
+        LD      E, A
+        LD      A, B
+        SBC     A, D
+        LD      D, A
+        RET
+.stop
+        LD      DE, 0
+        RET
 
 Move_Drops:
         LD      A, (Count)
         DEC     A
         LD      L, A
 Move_One:                               ; along, then down
-        SLIDE   Drop_PX, Times_Low, Drop_XL, Drop_VX, Drop_X, Drop_VX7, TOP_SPEED, 1
+        SLIDE   Drop_PX, Times_Low, Drop_XL, Drop_VX, Drop_X, Drop_VX9, TOP_SPEED, 1
 Move_Down:
-        SLIDE   Drop_PY, Times_Low, Drop_YL, Drop_VY, Drop_Y, Drop_VY7, TOP_FALL, 0
+        SLIDE   Drop_PY, Times_Low, Drop_YL, Drop_VY, Drop_Y, Drop_VY9, TOP_FALL, 0
         DEC     L
         JP      P, Move_One
         RET

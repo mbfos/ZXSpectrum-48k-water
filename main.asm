@@ -41,9 +41,9 @@ Drop_X          EQU     Drops           ; whole pixels
 Drop_Y          EQU     Drops + 0x100
 Drop_Den        EQU     Drops + 0x200
 Drop_Level      EQU     Drops + 0x300   ; pressure, plus LEVEL_BASE
-Drop_VX7        EQU     Drops + 0x400   ; speed / 128
+Drop_VX9        EQU     Drops + 0x400   ; speed / 512
 Drop_PX         EQU     Drops + 0x500   ; pushes from neighbours
-Drop_VY7        EQU     Drops + 0x600
+Drop_VY9        EQU     Drops + 0x600
 Drop_PY         EQU     Drops + 0x700
 Drop_XL         EQU     Drops + 0x800   ; fractions of pixels
 Drop_YL         EQU     Drops + 0x900

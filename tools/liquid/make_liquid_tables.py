@@ -61,13 +61,13 @@ def main():
     (out / 'liquid_pages.bin').write_bytes(bytes(v % 256 for v in pages))
     (out / 'liquid_pour.bin').write_bytes(
         bytes(lm.POUR_X) + bytes(v % 256 for v in lm.POUR_VX))
-    assert all(v >> 7 == 3 for v in lm.POUR_VX), 'Add_Ball needs 384 to 511'
+    assert all(v >> 8 == 1 for v in lm.POUR_VX), 'Add_Ball needs 256 to 511'
     balls = [ball_code(shift) for shift in range(8)]
     lines = [f'{name:15s} EQU     {getattr(lm, name)}' for name in (
         'COUNT', 'REACH', 'SIZE', 'BELOW_RIM', 'GRAVITY', 'TOP_SPEED',
         'TOP_FALL', 'POUR_GAP', 'POUR_Y', 'POUR_VY', 'TIP_AT', 'POSES',
         'HOLD', 'TIP_BY', 'RISE_WITH', 'RISE_SEEN', 'RISE_BY',
-        'WATER_END', 'HIDDEN', 'WHITE')]
+        'WATER_END', 'HIDDEN', 'WHITE', 'DRAG', 'LEAST_BOUNCE')]
     lines += [f'TOPS_PAGE       EQU     {TOPS_PAGE}',
               f'LEVEL_BASE      EQU     {LEVEL_BASE}']
     offset = 0

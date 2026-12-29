@@ -22,7 +22,7 @@ assert len(SPLITS) == lm.POSES
 # Lists of spans in a pose, where time is shortest. The rest have one
 LISTS = {12: 3, 13: 6}
 WALL_POSE = 4                           # it leans to the right from here on
-QUARTERS = 4, 0, 3, 1, 4, 2             # of the next tables, by update of a
+QUARTERS = 4, 4, 0, 1, 2, 3             # of the next tables, by update of a
                                         # pose; 4 = none
 assert len(QUARTERS) == lm.HOLD
 SHIFT_POSE = next(n for n, left in enumerate(lm.LEFT_GONE)

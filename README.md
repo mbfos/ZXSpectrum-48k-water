@@ -60,6 +60,9 @@ It needs these tools, at the paths set at the top of `build.ps1`:
   much stronger here than for water, so that the balls touch and do not pile up
   on each other. The pressure from crowding does little: in the scene the balls
   never crowd past the density at which it would push.
+- **Bounce:** a ball that hits the glass turns round with 3/4 of its speed, or stops if
+  it is slow. Neighbours share only 1/32 of the difference in their speeds in each
+  update; with more, a ball would hardly hop.
 - **The tumbler:** its sides slope and its floor curves. Two tables give how far left
   and right a ball can go at each line, and one how far down it can go at each place
   across. The balls move in a flat layer, not in depth.
@@ -105,21 +108,21 @@ contended memory counted:
 | Phase | Frames a second | Mean | Slowest | Limit |
 |---|---|---|---|---|
 | New glass gets to its place | 25 | 0.86 frames | 1.12 | 2 |
-| Pour and settle | 25 | 1.11 | 1.64 | 2 |
-| Tip and rise, with the next glass | 25 | 1.78 | 1.96 | 2 |
+| Pour and settle | 25 | 1.11 | 1.59 | 2 |
+| Tip and rise, with the next glass | 25 | 1.79 | 1.96 | 2 |
 
 No picture is late. The one with least time to spare has about 2,500 T, or 1.8%.
 
 | Mean T in each part | Pour and settle | Tip and rise |
 |---|---|---|
-| Push the balls apart | 10,779 | 14,007 |
-| Move the balls | 13,344 | 11,503 |
-| Draw the balls | 12,314 | 19,055 |
-| Draw the glass | 11,123 | 22,062 |
-| Copy to the screen, clear the buffer | 27,271 | 54,340 |
-| Pour, sort, settings, sines | 2,463 | 3,174 |
+| Push the balls apart | 9,117 | 13,550 |
+| Move the balls | 13,081 | 11,411 |
+| Draw the balls | 12,306 | 19,014 |
+| Draw the glass | 11,144 | 22,063 |
+| Copy to the screen, clear the buffer | 28,822 | 54,996 |
+| Pour, sort, settings, sines | 2,544 | 3,558 |
 | Interrupt, main loop | 435 | 436 |
-| **Whole update** | **77,729** | **124,578** |
+| **Whole update** | **77,450** | **125,029** |
 
 To measure the parts again after a build, use Python 3.12. The numbers at the end are
 the first update, and how many: 0 82 is the first glass, 82 146 the pour, 228 121 the
@@ -138,10 +141,10 @@ tip.
 | 5C00-6FFF | Picture of the glass, a page per column; slow | 5,120 |
 | 7000-7FA4 | Tipped glass: lines used in each column, settings, places; slow | 4,005 |
 | 7FA5-7FFF | Free but slow | 91 |
-| 8000-8439 | Code: main loop, balls | 1,082 |
-| 843A-8469 | Where the balls come in, and how fast | 48 |
-| 846A-8803 | Code that draws a ball, for 8 positions in a byte | 922 |
-| 8804-94E4 | Code: the glass, the copy to the screen | 3,297 |
+| 8000-8460 | Code: main loop, balls | 1,121 |
+| 8461-8490 | Where the balls come in, and how fast | 48 |
+| 8491-882A | Code that draws a ball, for 8 positions in a byte | 922 |
+| 882B-94E4 | Code: the glass, the copy to the screen | 3,258 |
 | 94E5-94FF | Free once running; the tape loads data at 94E5-D20A | 27 |
 | 9500-9BFF | Spare columns to the left of the buffer, never shown | 1,792 |
 | 9C00-BBFF | Picture buffer, a page per column | 8,192 |
@@ -180,10 +183,10 @@ arithmetic as the Z80.
 
 | Shoves up to | Largest push total (limit 127) | Density (limit 255) | Two balls in one place | Late |
 |---|---|---|---|---|
-| None: the scene | 64 | 23 | never | 0 |
-| 60 | 54 | 19 | never | 0 of 3,000 |
-| 120 | 77 | 24 | 2 updates | 14 |
-| 250 | 87 | 26 | 4 updates | 33 |
+| None: the scene | 61 | 22 | never | 0 |
+| 60 | 52 | 18 | never | 1 of 3,000 |
+| 120 | 76 | 27 | 2 updates | 31 |
+| 250 | 92 | 28 | 2 updates | 47 |
 
 The emulator is SkoolKit's simulator, which counts T-states and models contended
 memory.
@@ -194,6 +197,7 @@ memory.
   would need fewer balls or a plainer glass.
 - While it tips, the balls are simulated 12.5 times a second, and shown 25 times.
 - Every round is exactly the same, as nothing in it is random.
+- The balls are still moving a little when the glass starts to tip.
 - The balls overlap in the low corner of the tipped glass.
 - When shaken much harder than the scene does, some pictures are late.
 - The sloping sides are slightly stepped, as the pixels are large.
@@ -227,6 +231,8 @@ memory.
 - **25 fps throughout:** the glass now tips at 25 frames a second, not 16.7. There are 24
   balls, not 30, and one line for the base, not two. The tape takes 125 s.
   `baseline/fast_before_after.gif` shows both.
+- **Bounce:** the balls hop off the glass and drag less on each other. They used to stop
+  dead. `baseline/bounce_before_after.gif` shows both.
 
 ## Files
 

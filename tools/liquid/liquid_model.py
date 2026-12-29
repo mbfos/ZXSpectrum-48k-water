@@ -75,6 +75,9 @@ LEFT_FROM, LEFT_BY = 57, 104            # update when it also goes left; how
 
 STIFFNESS, NEAR, REST = 1.0, 12.0, 1.0
 FORCE = 2.0                             # overall strength of the pushes
+DRAG = 9                                # neighbours share 1/32 of the difference
+                                        # in their speeds: 2 ** (4 - DRAG)
+LEAST_BOUNCE = 96                       # 1/256 pixel; a slower ball stops
 MOST = 32                               # largest push of one ball on another
 PULL, STEP = 0.3, 0.35                  # weakest pressure; one level
 MOST_LEVEL = 3                          # so two add up to less than 8
@@ -279,6 +282,11 @@ def glass_lines(below=0):
     return lines
 
 
+def bounce(speed):
+    """Return the speed after hitting the glass: 3/4 of it, turned round."""
+    return 0 if abs(speed) < LEAST_BOUNCE else (speed >> 2) - speed
+
+
 class Particle:
     """One ball: position, velocity and pressure level."""
 
@@ -327,8 +335,8 @@ class Liquid:
                 along = PUSH_X[level][index]
                 down = PUSH_Y[level][index] * (1 if dy >= 0 else -1)
                 # Friction: neighbours share some of their speed difference.
-                along -= (q.vx >> 7) - (p.vx >> 7)
-                down -= (q.vy >> 7) - (p.vy >> 7)
+                along -= (q.vx >> DRAG) - (p.vx >> DRAG)
+                down -= (q.vy >> DRAG) - (p.vy >> DRAG)
                 px[i], px[j] = px[i] - along, px[j] + along
                 py[i], py[j] = py[i] - down, py[j] + down
                 density[i] += WEIGHT[index]
@@ -384,7 +392,7 @@ class Liquid:
 
     @staticmethod
     def slide(speed, place, push, force, low, high, top):
-        """Move along one axis; hitting the glass stops the ball."""
+        """Move along one axis; a ball that hits the glass bounces."""
         speed = s16(speed + 16 * push + force)
         speed = s16(speed - 4 * (speed >> 8))
         if speed >> 8 >= top:
@@ -393,9 +401,9 @@ class Liquid:
             speed = -top * 256
         place = (place + speed) % 65536
         if place >> 8 < low:
-            return 0, low * 256
+            return bounce(speed), low * 256
         if place >> 8 >= high:
-            return 0, high * 256
+            return bounce(speed), high * 256
         return speed, place
 
 
