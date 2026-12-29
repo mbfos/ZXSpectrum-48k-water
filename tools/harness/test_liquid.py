@@ -38,7 +38,7 @@ def drops(zx, sym):
     def page(name, offset=0):
         """Return one property of every drop."""
         start = sym[name] + offset
-        return zx.mem[start:start + lm.COUNT]
+        return zx.mem[start:start + zx.mem[sym['Count']]]
 
     out = []
     for low, high in ((page('Drop_XL'), page('Drop_X')),
@@ -59,8 +59,8 @@ def check_tables(zx, sym):
     """Compare every table in memory, as the scene does not read it all."""
     levels = [sym['LEVEL_BASE'] + level for level in lm.LEVEL]
     want = [v % 256 for table in lm.PUSH_X + lm.PUSH_Y +
-            [lm.WEIGHT, levels, lm.SWAYS, lm.LEFT, lm.RIGHT,
-             lm.FLOOR] for v in table]
+            [lm.WEIGHT, levels, lm.FIRST_SWAYS, lm.SWAYS,
+             lm.LEFT, lm.RIGHT, lm.FLOOR] for v in table]
     compare('tables', zx.mem[sym['Pages']:sym['Pages'] + len(want)], want, 0)
 
 

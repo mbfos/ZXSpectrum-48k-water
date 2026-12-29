@@ -6,12 +6,13 @@ update, so density and forces come out of a single visit to each pair.
 
 Positions and velocities are 8.8 fixed point pixels. A position is that
 of the top left corner of the ball's picture. Pushes add up in signed
-bytes of 1/16 pixel. The Z80 must reproduce every value exactly.
+bytes of 1/16 pixel. Lines of balls count from HIDDEN lines above the
+screen, so that a ball can come in from there. The Z80 must reproduce
+every value exactly.
 """
 import math
 
 COUNT = 30
-ACROSS = 4                              # balls in a row of the first block
 REACH = 16                              # balls closer than this interact
 BALL = """
 ....####....
@@ -36,13 +37,24 @@ RIM, EDGE = 18, 160                     # line of the rim; of the floor's ends
 RIM_RADIUS, FLOOR_RADIUS = 70, 55       # inside the glass
 RIM_DIP, FLOOR_DIP = 7, 7               # how much the curves dip in front
 THICK, BASE = 4, 11                     # glass at the sides, and below
-CEILING = 32                            # balls stay below the rim's front
+BELOW_RIM = 32                          # first row under the rim's front
 WATER_END = 168                         # first line below the balls
+HIDDEN = 16                             # lines above the screen
 
 GRAVITY = 24                            # 0.09 pixels per update squared
-TOP_SPEED = 3                           # pixels per update; seen: 2.5
-SLIDE_AT, END_AT = 54, 426              # timetable, in updates
-SWAY = 44                               # pixels either way
+TOP_SPEED, TOP_FALL = 3, 5              # pixels per update, along and down
+SWAY = 44                               # pixels the glass slides either way
+
+# The balls are poured in from the left, one every POUR_GAP updates. They
+# settle in the still glass, and then it slides. It ends in the middle,
+# where it starts, so that nothing jumps when the scene plays again.
+POUR_GAP = 4
+SLIDE_AT = POUR_GAP * COUNT + 60        # timetable, in updates
+END_AT = SLIDE_AT + 384
+GROW = 80                               # updates until it slides all the way
+POUR_X = [79 + n * 7 % 3 for n in range(COUNT)]             # not too regular
+POUR_VX = [385 + n * 11 % 31 for n in range(COUNT)]         # 1/256 pixel
+POUR_Y, POUR_VY = HIDDEN - 12, 4 * 256
 
 STIFFNESS, NEAR, REST = 1.0, 12.0, 1.0
 FORCE = 2.0                             # overall strength of the pushes
@@ -88,10 +100,19 @@ WEIGHT = [math.floor(TOUCHING * nearness(i & 15, i >> 4) ** 2 + 0.5)
 LEVEL = [max(0, min(MOST_LEVEL, math.floor(
     (max(-PULL, STIFFNESS * (n / TOUCHING - REST)) + PULL) / STEP + 0.5)))
     for n in range(256)]
-# How far the glass is from the middle, by phase; even, so that the glass
-# has only four ways to lie across bytes. It starts at the left.
-SWAYS = [2 * math.floor(-SWAY / 2 * math.cos(n * math.pi / 128) + 0.5)
-         for n in range(256)]
+
+
+def _sway(slid, reach):
+    """Return how far the glass is from the middle, in even pixels."""
+    return 2 * math.floor(reach / 2 * math.sin(slid * math.pi / 128) + 0.5)
+
+
+# Even, so that the glass has only four ways to lie across bytes. The
+# first 256 updates of the slide, which grows, and then those that repeat
+FIRST_SWAYS = [_sway(n, SWAY * min(1, n / GROW)) for n in range(256)]
+SWAYS = [_sway(n, SWAY) for n in range(256)]
+assert all(abs(b - a) <= 2 for a, b in zip(
+    FIRST_SWAYS + SWAYS, FIRST_SWAYS[1:] + SWAYS + SWAYS[:1]))
 
 
 def radius(line):
@@ -112,9 +133,21 @@ def _floor(left):
     return int(EDGE + FLOOR_DIP * math.sqrt(1 - out * out)) - SIZE
 
 
-LEFT = [_sides(top)[0] for top in range(256)]   # by the line of the ball
-RIGHT = [_sides(top)[1] for top in range(256)]
-FLOOR = [_floor(left) for left in range(256)]   # by its place across
+def _limits():
+    """Return the limits left, right and down, as the balls count lines."""
+    left, right = [], []
+    for line in range(256):
+        top = line - HIDDEN
+        if top < RIM:                   # above the glass: free to go
+            sides = 0, 240 - SIZE
+        else:
+            sides = _sides(top)
+        left.append(sides[0])
+        right.append(sides[1])
+    return left, right, [_floor(x) + HIDDEN for x in range(256)]
+
+
+LEFT, RIGHT, FLOOR = _limits()          # by line, by line, by place across
 
 
 def glass():
@@ -178,25 +211,20 @@ class Particle:
         self.vx = self.vy = self.level = 0
 
 
-def start_particles():
-    """Return a tall block of balls at the left, sorted by x."""
-    drops = []
-    for i in range(COUNT):
-        row, col = divmod(i, ACROSS)
-        x = MIDDLE - FLOOR_RADIUS + 3 + (SIZE + 1) * col + 4 * (row % 2)
-        y = EDGE - SIZE - 1 - SIZE * row
-        drops.append(Particle(x * 256, y * 256))
-    drops.sort(key=lambda p: p.x >> 8)
-    return drops
+def poured(number):
+    """Return a ball that is just coming in above the screen."""
+    ball = Particle(POUR_X[number] * 256, POUR_Y * 256)
+    ball.vx, ball.vy = POUR_VX[number], POUR_VY
+    return ball
 
 
 class Liquid:
     """The whole tumbler."""
 
     def __init__(self):
-        self.drops = start_particles()
+        self.drops = []
         self.time = 0
-        self.offset = SWAYS[0]
+        self.offset = 0
         self.most_push = self.most_density = 0  # the worst so far
 
     def sort(self):
@@ -205,9 +233,10 @@ class Liquid:
 
     def forces(self):
         """Visit each close pair once; return pushes and new levels."""
-        px, py, density = [0] * COUNT, [0] * COUNT, [0] * COUNT
+        count = len(self.drops)
+        px, py, density = [0] * count, [0] * count, [0] * count
         for i, p in enumerate(self.drops):
-            for j in range(i + 1, COUNT):
+            for j in range(i + 1, count):
                 q = self.drops[j]
                 dx = (q.x >> 8) - (p.x >> 8)
                 if dx >= REACH:
@@ -237,34 +266,40 @@ class Liquid:
 
     def tick(self, shove=None):
         """One update. A test can shove the balls along itself."""
+        number, wait = divmod(self.time, POUR_GAP)
+        if number < COUNT and not wait:
+            self.drops.append(poured(number))
         self.sort()
         px, py, density = self.forces()
         # The glass slides like a weight on a spring. In the glass, that is
         # felt as a force that follows its distance from the middle.
-        push = 0
+        push = ceiling = 0
         if self.time >= SLIDE_AT:
-            self.offset = SWAYS[(self.time - SLIDE_AT) % 256]
+            slid = self.time - SLIDE_AT
+            self.offset = (SWAYS if slid >= 256 else FIRST_SWAYS)[slid % 256]
             push = self.offset >> 1
+            ceiling = BELOW_RIM + HIDDEN    # the rim is not drawn with balls
+            assert all(p.y >> 8 >= ceiling for p in self.drops)
         if shove is not None:
             push = shove
         for n, p in enumerate(self.drops):
             p.level = LEVEL[density[n]]
             line = p.y >> 8
             p.vx, p.x = self.slide(p.vx, p.x, px[n], push,
-                                   LEFT[line], RIGHT[line])
+                                   LEFT[line], RIGHT[line], TOP_SPEED)
             p.vy, p.y = self.slide(p.vy, p.y, py[n], GRAVITY,
-                                   CEILING, FLOOR[p.x >> 8])
+                                   ceiling, FLOOR[p.x >> 8], TOP_FALL)
         self.time += 1
 
     @staticmethod
-    def slide(speed, place, push, force, low, high):
+    def slide(speed, place, push, force, low, high, top):
         """Move along one axis; hitting the glass stops the ball."""
         speed = s16(speed + 16 * push + force)
         speed = s16(speed - 4 * (speed >> 8))
-        if speed >> 8 >= TOP_SPEED:
-            speed = TOP_SPEED * 256
-        elif speed >> 8 < -TOP_SPEED:
-            speed = -TOP_SPEED * 256
+        if speed >> 8 >= top:
+            speed = top * 256
+        elif speed >> 8 < -top:
+            speed = -top * 256
         place = (place + speed) % 65536
         if place >> 8 < low:
             return 0, low * 256
@@ -277,10 +312,11 @@ def draw(liquid):
     """Return the display file and colours for one frame."""
     lines = glass_lines(liquid.offset)
     for p in liquid.drops:              # where balls overlap, both show
-        x, y = (p.x >> 8) + liquid.offset, p.y >> 8
+        x, y = (p.x >> 8) + liquid.offset, (p.y >> 8) - HIDDEN
         for dy, row in enumerate(BALL):
             bits = int(row.replace('.', '0').replace('#', '1'), 2)
-            lines[y + dy] |= bits << 256 - SIZE - x
+            if y + dy >= 0:
+                lines[y + dy] |= bits << 256 - SIZE - x
     screen = bytearray(6144)
     for y, line in enumerate(lines):
         start = (y & 0xC0) << 5 | (y & 7) << 8 | (y & 0x38) << 2

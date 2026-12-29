@@ -56,16 +56,18 @@ def main():
     pages = []
     levels = [LEVEL_BASE + level for level in lm.LEVEL]
     for table in lm.PUSH_X + lm.PUSH_Y + [
-            lm.WEIGHT, levels, lm.SWAYS, lm.LEFT, lm.RIGHT, lm.FLOOR]:
+            lm.WEIGHT, levels, lm.FIRST_SWAYS, lm.SWAYS, lm.LEFT,
+            lm.RIGHT, lm.FLOOR]:
         pages += table
     (out / 'liquid_pages.bin').write_bytes(bytes(v % 256 for v in pages))
-    drops = lm.start_particles()
-    (out / 'liquid_start.bin').write_bytes(
-        bytes(p.x >> 8 for p in drops) + bytes(p.y >> 8 for p in drops))
+    (out / 'liquid_pour.bin').write_bytes(
+        bytes(lm.POUR_X) + bytes(v % 256 for v in lm.POUR_VX))
+    assert all(v >> 7 == 3 for v in lm.POUR_VX), 'Add_Ball needs 384 to 511'
     balls = [ball_code(shift) for shift in range(8)]
     lines = [f'{name:15s} EQU     {getattr(lm, name)}' for name in (
-        'COUNT', 'REACH', 'SIZE', 'CEILING', 'GRAVITY', 'TOP_SPEED',
-        'SLIDE_AT', 'END_AT', 'SWAY', 'WATER_END', 'WHITE')]
+        'COUNT', 'REACH', 'SIZE', 'BELOW_RIM', 'GRAVITY', 'TOP_SPEED',
+        'TOP_FALL', 'POUR_GAP', 'POUR_Y', 'POUR_VY', 'SLIDE_AT', 'END_AT',
+        'SWAY', 'WATER_END', 'HIDDEN', 'WHITE')]
     lines += [f'TOPS_PAGE       EQU     {TOPS_PAGE}',
               f'LEVEL_BASE      EQU     {LEVEL_BASE}']
     offset = 0

@@ -11,8 +11,10 @@
 
 PACE            EQU     2               ; television frames per update
 
-TOP_ROW         EQU     CEILING / 8     ; first row that balls can be in
-FLOOR_LINE      EQU     WATER_END - 8   ; from here down, always drawn
+; Lines of balls and of the buffer count from HIDDEN lines above the screen
+BELOW_LINE      EQU     BELOW_RIM + HIDDEN      ; under the rim's front
+RIM_LINES       EQU     BELOW_RIM - 8           ; the rim is in rows 1 to 3
+FLOOR_LINE      EQU     WATER_END - 8 + HIDDEN  ; from here down, always drawn
 
 ; Ready-made tables, page aligned, then code and data for the glass. The
 ; tape has them straight after the program, and Start moves them here
@@ -21,12 +23,13 @@ Push_X          EQU     Pages           ; 8 pressures, one page each
 Push_Y          EQU     Pages + 0x800
 Weight          EQU     Pages + 0x1000  ; density from a neighbour
 Level           EQU     Pages + 0x1100  ; density -> pressure level
-Sways           EQU     Pages + 0x1200  ; phase -> place of the glass
-Left_Limit      EQU     Pages + 0x1300  ; line -> how far left a ball can go
-Right_Limit     EQU     Pages + 0x1400
-Floor_Limit     EQU     Pages + 0x1500  ; place across -> how far down
-Glass_High      EQU     Pages + 0x1600  ; the rest of the glass
-PAGES_SIZE      EQU     0x1600
+Sways           EQU     Pages + 0x1200  ; time -> place of the glass: first
+                                        ; as the slide grows, then for ever
+Left_Limit      EQU     Pages + 0x1400  ; line -> how far left a ball can go
+Right_Limit     EQU     Pages + 0x1500
+Floor_Limit     EQU     Pages + 0x1600  ; place across -> how far down
+Glass_High      EQU     Pages + 0x1700  ; the rest of the glass
+PAGES_SIZE      EQU     0x1700
 
 ; Work space, not on the tape
 Buffer          EQU     0x9600          ; a page for each screen column
@@ -75,14 +78,14 @@ Start:
         LD      DE, Pages
         LD      BC, High_End - Pages
         LDIR
-        LD      HL, Loaded_Middle
-        LD      DE, Glass_Middle
+        LD      HL, Tape_End - 1        ; the last byte first, as the two
+        LD      DE, Middle_End - 1      ; places overlap
         LD      BC, Middle_End - Glass_Middle
-        LDIR
+        LDDR
         CALL    Install_Interrupt
 
 ;================================================================
-; Restart - an empty screen, and the balls back in their block
+; Restart - an empty glass
 ;================================================================
 Restart:
         XOR     A                       ; black border
@@ -146,7 +149,7 @@ Tape_End:
         ASSERT  Code_End <= Buffer && Tape_End <= Pages
         ASSERT  Buffer + 32 * 256 <= Glass_Middle && Middle_End <= Pages
         ASSERT  High_End <= Tops
-        ASSERT  Loaded_Middle >= Middle_End || Tape_End <= Glass_Middle
+        ASSERT  Loaded_Middle < Glass_Middle
         ASSERT  HIGH Push_X == 2 * LEVEL_BASE && (HIGH Push_X & 0x0F) == 0
         ASSERT  LOW Glass_List == 0
 
@@ -170,6 +173,7 @@ SIDE_SIZE       EQU     6
 Time:           DS      2               ; updates since the start
 Frames:         DS      2               ; television frames
 Shown:          DS      1               ; frame of the last picture
+Count:          DS      1               ; balls so far
 Offset:         DS      1               ; glass, from the middle
 Offset_Was:     DS      1               ; in the picture on the screen
 Column:         DS      1               ; column its settings count from

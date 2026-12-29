@@ -22,6 +22,7 @@ PARTS = {
     'Show_Now': 'main loop',
     'Interrupt': 'interrupt',
     'Liquid_Init': 'main loop',
+    'Add_Ball': 'sort',
     'Sort_Drops': 'sort',
     'Push_Drops': 'push: set up and end each ball',
     'Look': 'push: look for neighbours',

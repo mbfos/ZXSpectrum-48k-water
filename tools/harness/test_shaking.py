@@ -1,6 +1,7 @@
 """Shake the balls far harder than the tumbler does, and look for trouble.
 
-The Z80 and the model get the same random shoves. After every update all
+The balls are poured in as usual. From when the glass slides, the Z80
+and the model get the same random shoves. After every update all
 balls and the picture must match, no total may overflow (the model stops
 if one does), every ball must be inside the glass, and no two balls may
 stay in the same place. It also times the updates.
@@ -15,7 +16,7 @@ import liquid_model as lm
 from spectrum import FRAME, Spectrum, read_symbols
 
 STUCK = 25                              # updates together that is too long
-HOLD = lm.SLIDE_AT                      # the slide repeats from here
+HOLD = lm.SLIDE_AT + 256                # the slide repeats from here
 
 
 def main():
@@ -29,12 +30,15 @@ def main():
     liquid, work, together, longest = lm.Liquid(), [], {}, 0
     shove = left = 0
     for update in range(updates):
-        if not left:                    # a new shove, for a random time
-            shove, left = rng.randint(-hardest, hardest), rng.randint(3, 40)
-        left -= 1
-        if liquid.time == HOLD + 256:   # play on without an end
+        if liquid.time >= lm.SLIDE_AT:
+            if not left:                # a new shove, for a random time
+                shove = rng.randint(-hardest, hardest)
+                left = rng.randint(3, 40)
+            left -= 1
+        if liquid.time == lm.END_AT - 1:    # play on without an end
             liquid.time = HOLD
-            zx.mem[sym['Time']], zx.mem[sym['Time'] + 1] = HOLD, 0
+            zx.mem[sym['Time']] = HOLD & 255
+            zx.mem[sym['Time'] + 1] = HOLD >> 8
         begin = zx.time
         zx.run_to(sym['Move_One'])
         force = sym['Tilt_Force'] + 1
@@ -50,7 +54,7 @@ def main():
             spot = x, y = p.x >> 8, p.y >> 8
             # It moves down after the sides are checked, so allow a pixel
             assert lm.LEFT[y] - 1 <= x <= lm.RIGHT[y] + 1, 'a ball escaped'
-            assert lm.CEILING <= y <= lm.FLOOR[x], 'a ball escaped'
+            assert 0 <= y <= lm.FLOOR[x], 'a ball escaped'
             places[spot] = places.get(spot, 0) + 1
         together = {spot: together.get(spot, 0) + 1
                     for spot, count in places.items() if count > 1}

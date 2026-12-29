@@ -1,5 +1,7 @@
 """Write the Z80 code and data that draw the tumbler.
 
+Lines in the buffer count from lm.HIDDEN lines above the screen.
+
 The glass moves two pixels at a time, so it has four ways to lie across
 the bytes of the screen. For each there is:
 
@@ -9,11 +11,14 @@ the bytes of the screen. For each there is:
   rows where there are balls are added to the buffer; the rows above go
   straight to the screen.
 - Code that adds the glass around the floor to the buffer.
+
+The rim in its first place is there once more, to go into the buffer
+while the balls are poured in past it.
 """
 import liquid_model as lm
 
 SHIFTS = 4
-TOP_ROW = lm.CEILING >> 3               # the first row balls can be in
+TOP_ROW = lm.BELOW_RIM >> 3             # the first row of the sides
 FLOOR_ROW = (lm.WATER_END >> 3) - 1     # the last; always drawn
 CENTRE = lm.MIDDLE >> 3                 # splits the data into two halves
 
@@ -24,10 +29,10 @@ def picture(place):
     return [line.to_bytes(32, 'big') for line in lines]
 
 
-def changes(shift):
+def changes(place):
     """Return {(line, column): byte} for what a move to here changes."""
-    here = picture(2 * shift)
-    beside = picture(2 * shift - 2), picture(2 * shift + 2)
+    here = picture(place)
+    beside = picture(place - 2), picture(place + 2)
     return {(line, col): here[line][col]
             for line in range(192) for col in range(32)
             if any(other[line][col] != here[line][col] for other in beside)}
@@ -66,7 +71,8 @@ def add_code(places, here):
     """Return code to add bytes to the buffer. B = page of the glass."""
     code = []
     for (_, col), lines in cells_of(places).items():
-        code += [f'LD A, {col}', 'ADD A, B', 'LD H, A', f'LD L, {lines[0]}']
+        code += [f'LD A, {col}', 'ADD A, B', 'LD H, A',
+                 f'LD L, {lines[0] + lm.HIDDEN}']
         for before, line in zip([lines[0]] + lines, lines):
             code += ['INC L'] * (line - before)
             value = here[line][col]
@@ -86,7 +92,7 @@ def make():
     """Return the text of glass_ends, glass_left and glass_right."""
     ends, structs, left, right = [], [], [], []
     for shift in range(SHIFTS):
-        changed, here = changes(shift), picture(2 * shift)
+        changed, here = changes(2 * shift), picture(2 * shift)
         lit = {(line, col) for line in range(192) for col in range(32)
                if here[line][col]}
         ends.append(f'Ends_{shift}:')
@@ -111,7 +117,8 @@ def make():
         for col, rows in sorted(sides.items()):
             label = f'Side_{shift}_{col}'
             low, count = max(rows), max(rows) + 1 - min(rows)
-            structs += [f'        DB      {col}, {low * 8 + 8}, {count}',
+            structs += [f'        DB      {col}, {low * 8 + 8 + lm.HIDDEN}, '
+                        f'{count}',
                         f'        DW      {label}', '        DB      0']
             half = left if col < CENTRE else right
             half.append(f'{label}:')
@@ -120,7 +127,7 @@ def make():
                           for line in range(row * 8, row * 8 + 8)]
                 half.append(f'        DB      {", ".join(map(str, values))}')
     # Bytes that no move from the start changes: they are drawn once
-    first, changed = picture(0), changes(0)
+    first, changed = picture(lm.SWAY), changes(lm.SWAY)
     ends.append('Glass_Fixed:              ; screen address, byte; 0 ends')
     for line in range(192):
         for col in range(32):
@@ -131,6 +138,14 @@ def make():
                 ends.append(f'        DW      {at}\n'
                             f'        DB      {first[line][col]}')
     ends.append('        DW      0')
+    rim = [col for col in range(32)
+           if any(first[line][col] for line in range(8, lm.BELOW_RIM))]
+    right += [f'RIM_FIRST       EQU     {rim[0]}',
+              f'RIM_COLUMNS     EQU     {rim[-1] + 1 - rim[0]}',
+              'Rim:                    ; rows 1 to 3 of each column']
+    for col in range(rim[0], rim[-1] + 1):
+        values = [first[line][col] for line in range(8, lm.BELOW_RIM)]
+        right.append(f'        DB      {", ".join(map(str, values))}')
     listing = ['Glass_List:', '        DW      '
                + ', '.join(f'Glass_{shift}' for shift in range(SHIFTS))]
     return ends, listing + structs + left, right

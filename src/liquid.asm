@@ -9,7 +9,7 @@
 ;================================================================
 
 ;================================================================
-; Liquid_Init - stand the block of balls at the left
+; Liquid_Init - an empty glass, and everything else at its start
 ;================================================================
 Liquid_Init:
         LD      HL, Drops               ; everything else starts at zero
@@ -17,21 +17,6 @@ Liquid_Init:
         LD      BC, 14 * 256 - 1
         LD      (HL), 0
         LDIR
-        LD      HL, Start_Drops
-        LD      DE, Drop_X
-        LD      BC, COUNT
-        LDIR
-        LD      A, 255                  ; marks the end of the list
-        LD      (DE), A
-        LD      DE, Drop_Y
-        LD      BC, COUNT
-        LDIR
-        LD      HL, Drop_Level
-        LD      B, COUNT
-.level
-        LD      (HL), LEVEL_BASE
-        INC     L
-        DJNZ    .level
         LD      HL, Tops + HIGH Buffer  ; nothing drawn yet
         LD      DE, Tops_Were + HIGH Buffer
         LD      A, FLOOR_LINE           ; the floor is always drawn
@@ -81,9 +66,11 @@ Liquid_Init:
         JR      NZ, .place
         LD      HL, 0
         LD      (Time), HL
-        LD      A, (Sways)              ; the glass waits at the left
-        LD      (Offset), A
+        XOR     A
+        LD      (Count), A
+        LD      (Offset), A             ; the glass waits in the middle
         LD      (Offset_Was), A
+        LD      (Ceiling + 1), A        ; no ceiling yet
         CALL    Draw_Glass              ; draw all of it now, as the first
         CALL    Move_Glass              ; update has no time to spare
         LD      HL, Glass_Fixed         ; and what no move changes
@@ -128,12 +115,64 @@ Make_Times:
 ; Liquid_Tick - one physics update
 ;================================================================
 Liquid_Tick:
+        CALL    Add_Ball
         CALL    Sort_Drops
         CALL    Push_Drops
         CALL    Move_Drops
         LD      HL, (Time)
         INC     HL
         LD      (Time), HL
+        RET
+
+;----------------------------------------------------------------
+; Add_Ball - pour in a ball every POUR_GAP updates, until all are there
+;
+; It comes in above the screen, at the end of the list. The sort puts it
+; in its place.
+;----------------------------------------------------------------
+Add_Ball:
+        LD      HL, (Time)
+        LD      A, H
+        OR      A
+        RET     NZ
+        LD      A, L
+        CP      COUNT * POUR_GAP
+        RET     NC
+        AND     POUR_GAP - 1
+        RET     NZ
+        ASSERT  (POUR_GAP & (POUR_GAP - 1)) == 0 && COUNT * POUR_GAP < 256
+        LD      HL, Count
+        LD      E, (HL)
+        INC     (HL)
+        LD      D, 0
+        LD      HL, Pour_X
+        ADD     HL, DE
+        LD      A, (HL)
+        LD      BC, COUNT               ; Pour_VX comes next
+        ADD     HL, BC
+        LD      C, (HL)
+        LD      L, E                    ; all else about it is still zero
+        LD      H, HIGH Drop_X
+        LD      (HL), A
+        INC     L
+        LD      (HL), 255               ; marks the end of the list
+        DEC     L
+        LD      H, HIGH Drop_Y
+        LD      (HL), POUR_Y
+        LD      H, HIGH Drop_Level
+        LD      (HL), LEVEL_BASE
+        LD      H, HIGH Drop_VX
+        LD      (HL), C
+        INC     H
+        LD      (HL), 1
+        LD      H, HIGH Drop_VX7        ; speed / 128
+        LD      (HL), 3
+        LD      H, HIGH Drop_VY
+        LD      (HL), LOW POUR_VY
+        INC     H
+        LD      (HL), HIGH POUR_VY
+        LD      H, HIGH Drop_VY7
+        LD      (HL), POUR_VY / 128
         RET
 
 ;----------------------------------------------------------------
@@ -153,8 +192,11 @@ Liquid_Tick:
         ENDM
 
 Sort_Drops:
+        LD      A, (Count)
+        DEC     A
+        RET     Z                       ; a single ball
+        LD      C, A
         LD      HL, Drop_X
-        LD      C, COUNT - 1
         LD      A, (HL)
 .next                                   ; A = x of the ball before
         INC     L
@@ -269,6 +311,8 @@ Sort_Drops:
         ENDM
 
 Push_Drops:
+        LD      A, (Count)
+        LD      (Last_Drop + 1), A
         LD      B, 0
         JR      Next_Drop
 Drop_Done:
@@ -282,7 +326,8 @@ Drop_Done:
         LD      (HL), A
         INC     B
         LD      A, B
-        CP      COUNT
+Last_Drop:
+        CP      0
         RET     Z
 Next_Drop:
         LD      L, B
@@ -344,8 +389,9 @@ Up_Pair:
 ;----------------------------------------------------------------
 ; Slide ball L along one axis. times = table of 16 * push, plus gravity
 ; if down; sideways = 1 to add the push of the glass. The glass slopes
-; and its floor curves, so the limits depend on where the ball is
-        MACRO   SLIDE push, times, low, speed, place, small, sideways
+; and its floor curves, so the limits depend on where the ball is. Down,
+; the lower limit is 0, or the rim once the glass slides. top = top speed
+        MACRO   SLIDE push, times, low, speed, place, small, top, sideways
         IF sideways                     ; look up the sides at its line
         LD      H, HIGH Drop_Y
         LD      C, (HL)
@@ -393,8 +439,8 @@ Tilt_Force:
         LD      A, D
         SBC     A, B
         LD      D, A                    ; DE = speed
-        ADD     A, TOP_SPEED            ; limit it
-        CP      2 * TOP_SPEED
+        ADD     A, top                  ; limit it
+        CP      2 * top
         JR      NC, .too_fast
 .speed_ok
         LD      H, HIGH low
@@ -404,8 +450,11 @@ Tilt_Force:
         LD      H, HIGH place
         LD      A, (HL)
         ADC     A, D
+        IF !sideways
+Ceiling:
+        ENDIF
 .first
-        CP      CEILING
+        CP      0
         JR      C, .too_low
 .last
         CP      0
@@ -425,9 +474,9 @@ Tilt_Force:
         JR      .done
 .too_fast
         BIT     7, D
-        LD      DE, TOP_SPEED * 256
+        LD      DE, top * 256
         JR      Z, .speed_ok
-        LD      DE, -TOP_SPEED * 256
+        LD      DE, -top * 256
         JR      .speed_ok
 .too_low                                ; stop at the glass
         LD      A, (.first + 1)
@@ -449,7 +498,14 @@ Move_Drops:
         LD      BC, -SLIDE_AT
         ADD     HL, BC
         JR      NC, .still
-        LD      H, HIGH Sways           ; phase = time, for ever
+        LD      A, H                    ; HL = how long it has moved
+        OR      A
+        LD      H, HIGH Sways           ; the first 256 updates,
+        JR      Z, .first_time
+        INC     H                       ; and those that repeat
+.first_time
+        LD      A, BELOW_LINE           ; the rim is not drawn with balls
+        LD      (Ceiling + 1), A
         LD      A, (HL)
         LD      (Offset), A
         SRA     A                       ; push = half the distance
@@ -459,11 +515,13 @@ Move_Drops:
         LD      D, A
 .still
         LD      (Tilt_Force + 1), DE
-        LD      L, COUNT - 1
+        LD      A, (Count)
+        DEC     A
+        LD      L, A
 Move_One:                               ; along, then down
-        SLIDE   Drop_PX, Times_Low, Drop_XL, Drop_VX, Drop_X, Drop_VX7, 1
+        SLIDE   Drop_PX, Times_Low, Drop_XL, Drop_VX, Drop_X, Drop_VX7, TOP_SPEED, 1
 Move_Down:
-        SLIDE   Drop_PY, Falls_Low, Drop_YL, Drop_VY, Drop_Y, Drop_VY7, 0
+        SLIDE   Drop_PY, Falls_Low, Drop_YL, Drop_VY, Drop_Y, Drop_VY7, TOP_FALL, 0
         DEC     L
         JP      P, Move_One
         RET
@@ -479,7 +537,9 @@ Move_Down:
 Liquid_Draw:
         LD      A, (Offset)
         LD      (.offset + 1), A
-        LD      C, COUNT - 1            ; C = ball
+        LD      A, (Count)
+        DEC     A
+        LD      C, A                    ; C = ball
 .drop
         LD      B, HIGH Drop_X
         LD      A, (BC)
@@ -531,6 +591,7 @@ Draw_Glass:
         LD      L, (IX + GLASS_FLOOR)
         LD      H, (IX + GLASS_FLOOR + 1)
         CALL    Jump_HL
+        CALL    Wet_Rim
         LD      A, (IX + GLASS_COLUMNS)
         LD      (Columns_Left), A
         LD      DE, GLASS_SIZE
@@ -608,6 +669,66 @@ Wet_Side:
         JR      NZ, Wet_Side
         RET
 
+; While the balls are poured in past the rim, add it to the buffer in the
+; columns where they are, now or last time. The glass does not move yet
+Wet_Rim:
+        LD      HL, (Time)
+        LD      DE, -SLIDE_AT - 1
+        ADD     HL, DE
+        RET     C
+        LD      DE, Rim
+        LD      BC, RIM_COLUMNS * 256 + RIM_FIRST + HIGH Buffer
+.column
+        LD      L, C
+        LD      H, HIGH Tops
+        LD      A, (HL)
+        LD      H, HIGH Tops_Were
+        CP      (HL)
+        JR      C, .higher
+        LD      A, (HL)
+.higher
+        CP      BELOW_LINE              ; A = first line that Show copies
+        JR      C, .wet
+        LD      HL, RIM_LINES           ; the next column
+        ADD     HL, DE
+        EX      DE, HL
+.next
+        INC     C
+        DJNZ    .column
+        RET
+.wet                                    ; add the rim from that line down
+        SUB     HIDDEN + 8
+        JR      NC, .part
+        XOR     A
+.part
+        LD      H, A                    ; H = lines to leave out
+        ADD     A, E
+        LD      E, A
+        JR      NC, .same_page
+        INC     D
+.same_page
+        LD      A, H
+        ADD     A, HIDDEN + 8
+        LD      L, A
+        LD      A, H
+        ADD     A, A
+        ADD     A, A
+        ADD     A, H                    ; 5 bytes of code for each
+        LD      (.skip + 1), A
+        LD      H, C
+.skip
+        JR      .lines
+.lines
+        REPT    RIM_LINES
+        LD      A, (DE)
+        OR      (HL)
+        LD      (HL), A
+        INC     DE
+        INC     L
+        ENDR
+        ASSERT  $ - .lines == RIM_LINES * 5
+        JP      .next
+
 Jump_HL:
         JP      (HL)
 
@@ -672,7 +793,7 @@ Show_Column:
         RRCA                            ; where to enter Clear_Lines
         LD      (Show_Clear + 1), A
         RRCA
-        ADD     A, LOW Copy_List - CEILING / 4
+        ADD     A, LOW Copy_List
         LD      L, A
         LD      H, HIGH Copy_List
         LD      A, (HL)
@@ -682,10 +803,15 @@ Show_Column:
         JP      (HL)
 
 ROW_CODE        EQU     25              ; bytes of code for a row
-; Copy the cells of rows TOP_ROW to the floor in column C
-row     DEFL    TOP_ROW
+; Copy the cells down to the floor in column C. Two rows above the screen
+; are only read
+Show_Hidden:
+        REPT    HIDDEN / 2
+        POP     DE
+        ENDR
+row     DEFL    0
 Show_Rows:
-        REPT    WATER_END / 8 - TOP_ROW
+        REPT    WATER_END / 8
         LD      A, (row & 7) * 32
         OR      C
         LD      L, A
@@ -703,7 +829,7 @@ Show_Rows:
         LD      (HL), D
 row     DEFL    row + 1
         ENDR
-        ASSERT  $ - Show_Rows == (WATER_END / 8 - TOP_ROW) * ROW_CODE
+        ASSERT  $ - Show_Rows == WATER_END / 8 * ROW_CODE
         LD      DE, 0
 Show_Clear:
         JP      Clear_Lines
@@ -740,7 +866,7 @@ Dry_Sides:
         ADD     HL, HL
         LD      A, (IX + SIDE_LOW)      ; the line to start from
         SUB     L
-        SUB     8
+        SUB     HIDDEN + 8
         LD      E, (IX + SIDE_CELLS)
         LD      D, (IX + SIDE_CELLS + 1)
         ADD     HL, DE
@@ -793,7 +919,7 @@ Dry_Sides:
         ADD     IX, DE
         LD      HL, Columns_Left
         DEC     (HL)
-        JR      NZ, .column
+        JP      NZ, .column
         RET
 .third                                  ; that is in the third above
         LD      A, B                    ; (DE must stay as it is: see Show)
@@ -806,14 +932,15 @@ Dry_Sides:
 
         ALIGN   256
 Clear_Lines:                            ; entered at line / 2
-        REPT    WATER_END / 2
+        REPT    (WATER_END + HIDDEN) / 2
         PUSH    DE
         ENDR
         JP      Show_Next
 Copy_List:
-row     DEFL    TOP_ROW
-        REPT    WATER_END / 8 - TOP_ROW
-        DW      Show_Rows + (row - TOP_ROW) * ROW_CODE
+        DW      Show_Hidden, Show_Hidden + 4
+row     DEFL    0
+        REPT    WATER_END / 8
+        DW      Show_Rows + row * ROW_CODE
 row     DEFL    row + 1
         ENDR
 Ball_List:
@@ -822,7 +949,7 @@ Ball_List:
         DW      Balls + BALL_6, Balls + BALL_7
         ASSERT  HIGH $ == HIGH Clear_Lines
 
-Start_Drops:
-        INCBIN  "liquid_start.bin"
+Pour_X:                                 ; where each ball comes in, and the
+        INCBIN  "liquid_pour.bin"       ; low byte of its speed along
 Balls:
         INCBIN  "liquid_balls.bin"
