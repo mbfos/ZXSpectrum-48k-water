@@ -3,16 +3,16 @@
 The balls are poured in as usual. Then the Z80 and the model get the
 same random shoves for two thirds of the test, in a glass that stands
 still. After that the scene plays on, with shoves while the glass tips.
-After every update all
-balls and the picture must match, no total may overflow (the model stops
-if one does), every ball must be inside the glass, and no two balls may
-stay in the same place. It also times the updates.
+After every update all balls and the picture must match, no total may
+overflow (the model stops if one does), every ball must be inside the
+glass, and no two balls may stay in the same place. It also times the
+updates.
 """
 import faulthandler
 import random
 import sys
 
-from test_liquid import compare, drops, glass_data, model_drops
+from test_liquid import compare, drops, glass_data, model_drops, part
 
 import liquid_model as lm
 from spectrum import FRAME, Spectrum, read_symbols
@@ -32,6 +32,7 @@ def main():
     zx.run_to(sym['Main_Loop'])
     glass = glass_data(zx, sym)
     liquid, work, together, longest = lm.Liquid(), [], {}, 0
+    copying = 0
     shove = left = 0
     for update in range(updates):
         if liquid.time == HOLD[1] and update < updates * 2 // 3:
@@ -45,7 +46,9 @@ def main():
                 left = rng.randint(3, 40)
             left -= 1
         begin = zx.time
-        if now < lm.RISE_AT:
+        # While it tips, the balls only move in every other update
+        moves = now < lm.TIP_AT or (now - lm.TIP_AT) % 2
+        if now < lm.RISE_AT and moves:
             zx.run_to(sym['Move_One'])
             force = sym['Tilt_Force'] + 1
             lid = now >= HOLD[0]        # some may still be in the air
@@ -58,10 +61,11 @@ def main():
             liquid.tick()
         ready = zx.run_to(sym['Wait_Frame'])
         pace = zx.mem[sym['Pace']]
-        compare('balls', drops(zx, sym), model_drops(liquid), update)
+        compare('balls', drops(zx, sym)[:part(liquid)],
+                model_drops(liquid)[:part(liquid)], update)
         show = zx.run_to(sym['Show_Now'])
-        cost = (ready - begin + zx.run_to(sym['Main_Loop']) - show) / FRAME
-        work.append(cost / pace)
+        work.append((copying + ready - begin) / FRAME / pace)
+        copying = zx.run_to(sym['Main_Loop']) - show
         compare('screen', zx.screen()[:-1], lm.draw(liquid), update)
         places = {}
         for p in liquid.drops:

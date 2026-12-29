@@ -10,7 +10,7 @@ $python = "$env:LOCALAPPDATA\Programs\Python\Python312\python.exe"  # SkoolKit
 $imagePython = 'C:\Python314\python.exe'                            # Pillow
 $speccy = 'C:\Users\Jeff\Desktop\Coding-Projects\Speccy'
 $first = 82                             # updates until the first glass is up
-$round = 280                            # updates in a round after that
+$round = 297                            # updates in a round after that
 $updates = $first + 2 * $round
 
 function Invoke-Step($name, $program, $arguments) {
@@ -64,7 +64,7 @@ Write-Host '== Shake the balls, load the tape and watch it, make the pictures'
 $program = 'builds/water-tank.bin', 'builds/water-tank.sym'
 $jobs = @()
 $files = @()
-foreach ($shove in 60, 120, 250) {      # the tipping glass pushes with 60
+foreach ($shove in 60, 120, 250) {      # the tipping glass pulls with 107
     $files += "shaking$shove"
     $jobs += Start-Step "shaking$shove" $python (
         @('tools/harness/test_shaking.py') + $program + '3000', "$shove", "$shove")

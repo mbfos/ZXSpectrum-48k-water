@@ -12,7 +12,8 @@
 ; the page of the column. The tipped rim has its own, RIM_LIST further on.
 ;================================================================
 RIM_LIST        EQU     0x40
-RIM_ROWS        EQU     6               ; rows of a rim that comes up
+JOIN            EQU     16              ; lines between them to copy as well
+RIM_ROWS        EQU     4               ; rows of a rim that comes up
 CLEAR_WORDS     EQU     (192 + HIDDEN) / 2      ; a whole column
 FILL_EXIT       EQU     Show_Rows + (WATER_END / 8) * ROW_CODE
 LOAD_A          EQU     0x3E            ; the code that starts a row
@@ -142,17 +143,12 @@ Add_Cells:
 Tip_Settings:
         LD      A, (Step)
         LD      E, A
-        DEC     A                       ; the first tipped picture replaces
-        LD      A, 3                    ; all of the upright one. That takes
-        JR      NZ, .pace               ; longer, so the next has a frame more
-        INC     A
-.pace
-        LD      (Pace), A
         LD      D, 0
         LD      L, E
         LD      H, D
         ADD     HL, HL
         ADD     HL, HL
+        PUSH    HL                      ; 4 * step
         LD      BC, Rises
         ADD     HL, BC
         LD      A, (HL)
@@ -180,10 +176,22 @@ Tip_Settings:
         LD      A, E
         OR      A
         CALL    Z, Lines_Plain
-        LD      A, E
+        POP     HL
+        SRL     H
+        RR      L
+        LD      BC, Spans_By_Step
+        ADD     HL, BC
+        LD      C, (HL)
+        INC     HL
+        LD      B, (HL)
+        LD      (Spans_Now), BC
+        LD      HL, Steps
+        ADD     HL, DE
+        LD      A, (HL)
         RRCA
         RRCA
-        AND     63
+        RRCA
+        AND     31
         LD      E, A                    ; E = pose
         LD      L, A
         LD      H, D
@@ -197,11 +205,6 @@ Tip_Settings:
         LD      B, (HL)
         INC     HL
         LD      (Strokes_Now), BC
-        LD      C, (HL)
-        INC     HL
-        LD      B, (HL)
-        INC     HL
-        LD      (Spans_Now), BC
         LD      A, (Gone_Left)
         LD      B, A
         LD      A, (HL)
@@ -213,6 +216,10 @@ Tip_Settings:
         INC     HL
         LD      A, (HL)
         LD      (Fall_Force + 1), A
+        INC     HL
+        LD      A, (HL)                 ; balls whose pushes are worked out
+        LD      (Push_First + 1), A     ; in the first of two pictures
+        LD      (Push_Rest + 1), A
         LD      A, E                    ; which tables to use
         AND     1
         ADD     A, A
@@ -222,15 +229,26 @@ Tip_Settings:
         LD      (Cosine_Page + 1), A
         RET
 
-; Make the tables for a pose ahead of time, a quarter in each update: its
-; sines, then its cosines. A = update, from HOLD before the tipping starts.
+; Make the tables for a pose ahead of time, a quarter in some updates: its
+; sines, then its cosines. Steps has which. A = update, from HOLD before the tipping starts.
 ; For n from 48 to 191 they hold n * sine; no place or line of a ball in
 ; the glass is outside that
 Make_Turns:
-        CP      POSES * HOLD
-        RET     NC
-        ASSERT  HOLD == 4
+        LD      E, A
+        LD      D, 0
+        LD      HL, Steps
+        ADD     HL, DE
+        LD      A, (HL)
+        BIT     2, A
+        RET     NZ                      ; nothing to do in this one
         LD      C, A
+        AND     3
+        LD      B, A
+        LD      A, C
+        RRCA
+        AND     0x7C
+        OR      B
+        LD      C, A                    ; C = 4 * pose + quarter
         AND     0xFE                    ; two bytes for each pair of quarters
         LD      E, A
         LD      D, 0
@@ -293,6 +311,33 @@ Tip_Draw:
         LD      HL, (Spans_Now)
 Tip_Columns:
         LD      E, 0
+        LD      BC, (Tip_From)          ; the columns to copy: those used last
+        LD      A, (HL)                 ; time, and now
+        INC     HL
+        ADD     A, E
+        SUB     HIGH Buffer
+        JR      NC, .from
+        XOR     A                       ; it has begun to leave the screen
+.from
+        LD      (Tip_From), A
+        CP      C
+        JR      C, .first
+        LD      A, C
+.first
+        LD      (Show_From + 1), A
+        LD      A, (HL)
+        INC     HL
+        ADD     A, E
+        SUB     HIGH Buffer
+        JR      NC, .to
+        XOR     A
+.to
+        LD      (Tip_To), A
+        CP      B
+        JR      NC, .last
+        LD      A, B
+.last
+        LD      (Show_To + 1), A
         PUSH    DE
         CALL    Set_Spans
         POP     DE
@@ -300,9 +345,8 @@ Tip_Columns:
         ADD     A, RIM_LIST
         LD      E, A
         CALL    Set_Spans
-        LD      A, (Count)
-        DEC     A
-        LD      C, A
+Turn_First:                             ; the balls as they are, or SPOTS
+        LD      C, 0                    ; further on, half way
 Turn_Drop:                              ; C = ball
         LD      B, HIGH Drop_Y
         LD      A, (BC)
@@ -349,7 +393,9 @@ Turn_Call:
         CALL    0
 Turn_Next:
         DEC     C
-        JP      P, Turn_Drop
+        BIT     5, C                    ; past 0, or past SPOTS
+        JP      Z, Turn_Drop
+        ASSERT  COUNT <= 32 && SPOTS == 0x80
 
 ;----------------------------------------------------------------
 ; Draw the lines of the glass. Each goes up from its lower end. There is
@@ -369,9 +415,11 @@ STEEP_SIZE      EQU     14
         JP      Z, .none
         LD      IXL, A
 .stroke
+        IF !flat
 start:
         JP      plain                   ; or shift, once it goes left
 shift:
+        ENDIF
         LD      A, (HL)                 ; x
         INC     HL
         SUB     IXH
@@ -380,6 +428,7 @@ shift:
         INC     HL
         SUB     C                       ; it has risen since
         JP      C, .off_shift
+        ADD     A, HIDDEN
         LD      E, A
         LD      B, (HL)                 ; length
         INC     HL
@@ -403,6 +452,7 @@ shift:
         LD      H, D                    ; and the page of its column
         LD      H, (HL)
         LD      L, A
+        IF !flat
         JR      .ready
 plain:
         LD      D, (HL)                 ; page of its column
@@ -411,6 +461,7 @@ plain:
         INC     HL
         SUB     C                       ; it has risen since
         JP      C, .off
+        ADD     A, HIDDEN
         LD      E, A
         LD      B, (HL)                 ; length
         INC     HL
@@ -427,10 +478,11 @@ plain:
         POP     BC
         EX      AF, AF'
         LD      E, A
+        ENDIF
 .ready
         IF !flat
         LD      A, L
-        INC     A                       ; not beyond line 0
+        SUB     HIDDEN - 1              ; not beyond the top of the screen
         CP      B
         JR      NC, .fits
         LD      B, A
@@ -507,8 +559,10 @@ piece   DEFL    piece + 1
         DEC     IXL
         JP      NZ, .stroke
         JR      .none
+        IF !flat
 .off
         INC     HL
+        ENDIF
 .off_shift
         INC     HL
         INC     HL
@@ -530,8 +584,41 @@ Lines_Page:
         LD      D, 0                    ; not C: the lines POP BC
         STROKES Steep_Right, 0, 0, Pixels_0, Start_0, Shift_0, Plain_0
         STROKES Steep_Left, 0, 1, Pixels_1, Start_1, Shift_1, Plain_1
-        STROKES Flat_Right, 1, 0, Pixels_2, Start_2, Shift_2, Plain_2
-        STROKES Flat_Left, 1, 1, Pixels_3, Start_3, Shift_3, Plain_3
+        STROKES Flat_Right, 1, 0, Pixels_2, none, none, none
+        STROKES Flat_Left, 1, 1, Pixels_3, none, none, none
+
+; Flat lines of a glass that only rises: runs of bytes, down a column
+        EXX
+        LD      A, (HL)                 ; how many
+        INC     HL
+        OR      A
+        RET     Z
+        LD      IXL, A
+.run
+        LD      D, (HL)                 ; page of the column
+        INC     HL
+        LD      A, (HL)                 ; line
+        INC     HL
+        LD      B, (HL)                 ; length
+        INC     HL
+        SUB     C                       ; it has risen since
+        JR      C, .skip
+        LD      E, A
+.byte
+        LD      A, (DE)
+        OR      (HL)
+        LD      (DE), A
+        INC     HL
+        INC     E
+        DJNZ    .byte
+        DEC     IXL
+        JR      NZ, .run
+        RET
+.skip
+        INC     HL
+        DJNZ    .skip
+        DEC     IXL
+        JR      NZ, .run
         RET
 
 ; Choose how the data of the lines are read. While the glass only rises,
@@ -542,20 +629,12 @@ Lines_Plain:
         LD      (Start_0 + 1), HL
         LD      HL, Plain_1
         LD      (Start_1 + 1), HL
-        LD      HL, Plain_2
-        LD      (Start_2 + 1), HL
-        LD      HL, Plain_3
-        LD      (Start_3 + 1), HL
         RET
 Lines_Shift:
         LD      HL, Shift_0
         LD      (Start_0 + 1), HL
         LD      HL, Shift_1
         LD      (Start_1 + 1), HL
-        LD      HL, Shift_2
-        LD      (Start_2 + 1), HL
-        LD      HL, Shift_3
-        LD      (Start_3 + 1), HL
         RET
 
 ; Set the lines used in each column by the glass, in Tops and Lows. HL =
@@ -573,24 +652,29 @@ Set_Spans:
         LD      A, (Lifted)
         LD      C, A
 .column
-        LD      D, HIGH Tops
-        LD      A, (HL)
+        LD      A, (HL)                 ; the end
+        INC     HL
+        SUB     C
+        JR      C, .none                ; all of it is off the screen, or
+        JR      Z, .none                ; there is nothing here
+        ADD     A, 7
+        AND     0xF8
+        LD      D, HIGH Lows
+        LD      (DE), A
+        LD      A, (HL)                 ; the first line
         INC     HL
         SUB     C
         JR      NC, .in_buffer
         XOR     A
 .in_buffer
         AND     0xF8
+        LD      D, HIGH Tops
         LD      (DE), A
-        LD      A, (HL)
+        INC     E
+        DJNZ    .column
+        RET
+.none
         INC     HL
-        SUB     C
-        JR      C, .next                ; all of it is off the screen
-        OR      7
-        INC     A
-        LD      D, HIGH Lows
-        LD      (DE), A
-.next
         INC     E
         DJNZ    .column
         RET
@@ -693,7 +777,8 @@ Show_Stack:
 
 ;----------------------------------------------------------------
 ; A tipped glass. A column can have two parts to copy: the rim, and the
-; rest. If they meet, they are copied as one
+; rest. If they meet, they are copied as one. Once the left side leans
+; over the balls, it counts as part of the rim
 ;----------------------------------------------------------------
 ; B, D = first line and end of a list's part, now or last time. L = place
 ; in the list. The lists are made ready for the next picture
@@ -722,11 +807,21 @@ Show_Stack:
 
 Show_Tip:
         LD      IX, Tip_Done
+Show_From:
         LD      C, 0
 Tip_Column:
         LD      A, C
         ADD     A, HIGH Buffer + RIM_LIST
         LD      L, A
+        LD      H, HIGH Lows
+        LD      A, (HL)
+        LD      H, HIGH Lows_Were
+        OR      (HL)
+        JR      NZ, .rim
+        RES     6, L                    ; there is none here
+        LINES_USED
+        JP      Tip_Rest
+.rim
         LINES_USED
         LD      E, B                    ; E, A' = the rim
         LD      A, D
@@ -734,11 +829,10 @@ Tip_Column:
         RES     6, L
         LINES_USED
         EX      AF, AF'
-        OR      A
-        JR      Z, Tip_Rest             ; there is no rim here
-        CP      B
+        ADD     A, JOIN                 ; a small gap is quicker to copy
+        CP      B                       ; than to leave out
         JR      C, .apart
-        JR      Z, .apart
+        SUB     JOIN
         CP      D                       ; one part
         JR      C, .longer
         LD      D, A
@@ -749,6 +843,7 @@ Tip_Column:
         LD      B, A
         JR      Tip_Rest
 .apart
+        SUB     JOIN
         LD      L, A
         LD      A, B                    ; the rest comes later
         LD      (Tip_Later + 1), A
@@ -822,12 +917,15 @@ Tip_Go:
         JP      0
 Tip_Next:
         INC     C
-        BIT     5, C
-        JP      Z, Tip_Column
+        LD      A, C
+Show_To:
+        CP      0
+        JP      C, Tip_Column
+Tip_Follow:
         LD      A, (Step)
         SUB     RISE_WITH               ; does the next glass follow?
         RET     C
-        LD      HL, Belows_Tip
+        LD      HL, Belows
         CALL    Set_Below
         LD      C, ART_FIRST
         LD      A, ART_FIRST + ART_LEFT
@@ -886,15 +984,15 @@ Set_Below:                              ; HL = list, A = place in it
         ADD     HL, BC
         LD      B, (HL)                 ; B = lines below its place
         LD      A, B
-        RRCA                            ; its row, and two hidden ones; two
-        RRCA                            ; bytes for each in Copy_List
-        AND     0x3E
-        ADD     A, 4
+        RRCA                            ; its row, two hidden ones and an
+        RRCA                            ; empty one; two bytes for each in
+        AND     0x3E                    ; Copy_List
+        ADD     A, 6
         LD      (Rise_Row + 1), A
         LD      A, B
         NEG
         AND     7
-        ADD     A, HIDDEN - 8           ; that row starts 0 to 7 lines
+        ADD     A, ART_LINE - 8         ; that row starts 0 to 7 lines
         LD      L, A                    ; above the glass's own row
         LD      A, B
         AND     7
@@ -953,6 +1051,17 @@ Phase_Start:
         DEC     C
         JR      NZ, .page
         LD      (Count), A
+        LD      L, HIGH Buffer          ; nothing used by a tipped glass, so
+        LD      B, RIM_LIST + 32        ; that its lists are ready
+.empty
+        LD      H, HIGH Lows
+        LD      (HL), 0
+        LD      H, HIGH Lows_Were
+        LD      (HL), 0
+        LD      H, HIGH Tops_Were
+        LD      (HL), 255
+        INC     L
+        DJNZ    .empty
         LD      HL, Tops + HIGH Buffer
         LD      DE, Tops_Were + HIGH Buffer
         LD      A, FLOOR_LINE           ; the floor is always drawn
@@ -987,28 +1096,21 @@ Start_Tip:
         LD      (HL), OR_C
         LD      HL, Tip_Cleared
         LD      (Clear_Exit + 1), HL
-        LD      L, HIGH Buffer          ; nothing used, in both lists,
-        LD      B, RIM_LIST + 32
-.empty
-        LD      H, HIGH Tops
-        LD      (HL), 255
-        LD      H, HIGH Tops_Were
-        LD      (HL), 255
-        LD      H, HIGH Lows
-        LD      (HL), 0
-        LD      H, HIGH Lows_Were
-        LD      (HL), 0
-        INC     L
-        DJNZ    .empty
-        LD      L, HIGH Buffer + ART_FIRST      ; but for the upright glass
-        LD      B, ART_COLUMNS
+        LD      L, HIGH Buffer + ART_FIRST      ; the glass itself is on the
+        LD      B, ART_COLUMNS          ; screen already, in the same places
 .glass
         LD      H, HIGH Tops_Were
-        LD      (HL), ART_LINE
+        LD      A, (HL)
+        SUB     FLOOR_LINE              ; if there are balls to replace,
+        JR      Z, .no_balls            ; copy down to the floor
+        LD      A, ART_LINE + ART_LINES
+.no_balls
         LD      H, HIGH Lows_Were
-        LD      (HL), ART_LINE + ART_LINES
+        LD      (HL), A
         INC     L
         DJNZ    .glass
+        LD      HL, (ART_FIRST + ART_COLUMNS) * 256 + ART_FIRST
+        LD      (Tip_From), HL
         LD      A, BELOW_LINE           ; no ball falls out
         LD      (Ceiling + 1), A
         RET

@@ -30,7 +30,8 @@ PAGES_SIZE      EQU     0x1500
 ; Work space, not on the tape. The picture of the glass has a page for each
 ; column. It is in memory that is slow while the TV draws
 Art             EQU     0x5C00
-Spans           EQU     0x7000          ; columns of the tipped glass; slow too
+Spans           EQU     0x7000          ; columns and settings of the tipped glass;
+                                        ; slow too
 Buffer          EQU     0x9C00          ; a page for each screen column; before
                                         ; it, GUARD_COLUMNS that never show
 Turn_Pages      EQU     0xBC00          ; sines and cosines, for two poses
@@ -48,6 +49,8 @@ Drop_XL         EQU     Drops + 0x800   ; fractions of pixels
 Drop_YL         EQU     Drops + 0x900
 Drop_VX         EQU     Drops + 0xA00   ; low bytes, then high bytes
 Drop_VY         EQU     Drops + 0xC00
+SPOTS           EQU     0x80            ; further on in Drop_X and Drop_Y are
+                                        ; the places half way to the next
 Vars            EQU     0xF200
 Tops_Were       EQU     Vars            ; Tops of the picture on the screen
 Times_Low       EQU     0xF300          ; 16 times a push, low and high
@@ -83,13 +86,13 @@ Start:
         INC     D
         DEC     A
         JR      NZ, .column
-        LD      HL, Loaded_Pages
-        LD      DE, Pages
-        LD      BC, High_End - Pages
-        LDIR
         LD      HL, Loaded_Spans
         LD      DE, Spans
         LD      BC, Spans_End - Spans
+        LDIR
+        LD      HL, Loaded_Pages
+        LD      DE, Pages
+        LD      BC, High_End - Pages
         LDIR
         CALL    Install_Interrupt
 
@@ -116,8 +119,8 @@ Start:
 ;================================================================
 ; Main loop - for ever. The phases are: 0, the balls are poured in and
 ; settle; 1, the glass tips and rises off the screen, and the next one
-; follows; 2, that one gets to its place. An update takes two television frames, or three while the
-; glass tips. The picture is shown at the start of a frame
+; follows; 2, that one gets to its place. An update takes two television
+; frames, and its picture is shown at the start of a frame
 ;================================================================
 Main_Loop:
         CALL    Liquid_Tick
@@ -167,23 +170,23 @@ Phase_Lengths:
         INCLUDE "src/liquid.asm"
         INCLUDE "src/glass.asm"
 Code_End:
-Loaded_Spans:
-        DISP    Spans
-        INCLUDE "glass_spans.inc"
-Spans_End:
-        ENT
 Loaded_Pages:
         INCBIN  "liquid_pages.bin"
         ASSERT  $ - Loaded_Pages == PAGES_SIZE
         DISP    Glass_High
         INCLUDE "glass_strokes.inc"
-        INCLUDE "glass_poses.inc"
 High_End:
+        ENT
+Loaded_Spans:
+        DISP    Spans
+        INCLUDE "glass_spans.inc"
+        INCLUDE "glass_poses.inc"
+Spans_End:
         ENT
 Loaded_Art:
         INCBIN  "glass_art.bin"
 Tape_End:
-        ASSERT  Code_End <= Buffer - GUARD_COLUMNS * 256 && Loaded_Art <= Pages
+        ASSERT  Code_End <= Buffer - GUARD_COLUMNS * 256 && Loaded_Spans <= Pages
         ASSERT  Buffer + 32 * 256 <= Turn_Pages && Turn_Pages + 0x400 <= Pages
         ASSERT  Spans_End <= Start
         ASSERT  High_End <= Tops
@@ -198,6 +201,8 @@ Shown:          DS      1               ; frame of the last picture
 Count:          DS      1               ; balls so far
 Lifted:         DS      1               ; lines risen since the pose began
 Gone_Left:      DS      1               ; pixels to the left, less the guard
+Tip_From:       DS      1               ; columns the tipped glass uses, from
+Tip_To:         DS      1               ; and to
 Strokes_Now:    DS      2               ; the lines of the pose
 Spans_Now:      DS      2               ; and the lines they use, by column
         ASSERT  $ <= Tops_Were + HIGH Buffer    ; Tops_Were uses the page

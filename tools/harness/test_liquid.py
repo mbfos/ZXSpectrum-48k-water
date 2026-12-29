@@ -2,8 +2,8 @@
 
 Runs the finished program. After every update it compares every drop and
 the whole screen byte for byte, and times each stage with contended
-memory included. An update must be done before its frames are up, or the
-picture would be late. It can save the screens, and how long each was
+memory included. Copying a picture and working out the next one must be
+done before their frames are up, or that one would be late. It can save the screens, and how long each was
 shown.
 """
 import faulthandler
@@ -48,6 +48,16 @@ def drops(zx, sym):
     return out + [level - sym['LEVEL_BASE'] for level in page('Drop_Level')]
 
 
+def part(liquid):
+    """Return how much of drops() to compare: levels may be half done.
+
+    They are, in the first of two tipped pictures. The last of all is one
+    of those, and the balls are not used again after it.
+    """
+    half_done = liquid.time > lm.TIP_AT and not liquid.halfway
+    return -len(liquid.drops) or None if half_done else None
+
+
 def model_drops(liquid):
     """Return the model's drops in the same order as drops()."""
     return [getattr(p, name) % 65536 for name in
@@ -85,12 +95,13 @@ def main():
     check_tables(zx, sym)
     glass = glass_data(zx, sym)
     liquid, frames, costs = lm.Liquid(), bytearray(), {}
-    work, shown, late, share = [], [], 0, []
+    shown, late, share, copying = [], 0, [], 0
     for update in range(updates):
         liquid.tick()
         begin = zx.time
         times = [zx.run_to(sym[stage]) for stage in STAGES[1:-2]]
-        compare('drops', drops(zx, sym), model_drops(liquid), update)
+        compare('drops', drops(zx, sym)[:part(liquid)],
+                model_drops(liquid)[:part(liquid)], update)
         pace = zx.mem[sym['Pace']]
         times += [zx.run_to(sym[stage]) for stage in STAGES[-2:]]
         times = [begin] + times + [zx.run_to(sym['Main_Loop'])]
@@ -98,9 +109,9 @@ def main():
             (liquid.time > lm.TIP_AT) + (liquid.time > lm.RISE_AT)]
         for stage, a, b in zip(STAGES, times, times[1:]):
             costs.setdefault((phase, stage), []).append(b - a)
-        idle = times[-2] - times[-3]    # waiting for the television
-        work.append(times[-1] - begin - idle)
-        share.append((phase, work[-1] / FRAME, pace))
+        # A picture is due one pace after the last one began to be copied
+        share.append((phase, (copying + times[-3] - begin) / FRAME, pace))
+        copying = times[-1] - times[-2]
         shown.append(times[-2])
         if update:                      # each on its own frame, on time
             late += (shown[-1] % FRAME > ON_TIME or

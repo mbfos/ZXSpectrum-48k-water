@@ -85,12 +85,12 @@ Make_Times:
         RET
 
 ;================================================================
-; Liquid_Tick - one physics update
+; Liquid_Tick - one physics update; half of one while the glass tips
 ;================================================================
 Liquid_Tick:
         LD      A, (Phase)
         CP      2
-        JR      Z, .rise
+        JP      Z, Tick_Rise
         LD      A, (Step)
         OR      A
         CALL    Z, Phase_Start
@@ -101,17 +101,59 @@ Liquid_Tick:
         LD      A, (Step)
         SUB     TIP_AT - HOLD           ; it will tip soon
         CALL    NC, Make_Turns
-        JR      .move
+        JR      Tick_Move
 .tip
         CALL    Tip_Settings
         LD      A, (Step)
         ADD     A, HOLD
         CALL    Make_Turns
-.move
+        LD      A, (Step)               ; two pictures for each time that
+        RRCA                            ; the balls move
+        JR      C, Tick_Halfway
+        LD      A, COUNT - 1            ; the first shows them as they are,
+        LD      (Turn_First + 1), A     ; and works out most of the pushes
+        CALL    Sort_Drops
+        LD      B, 0
+Push_First:
+        LD      A, 0
+        JP      Push_Some
+Tick_Halfway:                           ; the second works out the others,
+Push_Rest:                              ; moves the balls, and shows them
+        LD      B, 0                    ; half way
+        LD      A, COUNT
+        CALL    Push_Some
+        LD      A, SPOTS + COUNT - 1
+        LD      (Turn_First + 1), A
+        LD      HL, Drop_X
+        LD      DE, Drop_X + SPOTS
+        LD      BC, COUNT
+        LDIR
+        LD      HL, Drop_Y
+        LD      DE, Drop_Y + SPOTS
+        LD      BC, COUNT
+        LDIR
+        CALL    Move_Drops
+        LD      HL, Drop_X
+        LD      DE, Drop_X + SPOTS
+        CALL    .average
+        LD      HL, Drop_Y
+        LD      DE, Drop_Y + SPOTS
+.average
+        LD      B, COUNT
+.spot
+        LD      A, (DE)
+        ADD     A, (HL)
+        RRA
+        LD      (DE), A
+        INC     L
+        INC     E
+        DJNZ    .spot
+        RET
+Tick_Move:
         CALL    Sort_Drops
         CALL    Push_Drops
         JP      Move_Drops
-.rise                                   ; a glass comes up: no balls
+Tick_Rise:                              ; a glass comes up: no balls
         LD      (Pace), A               ; A = 2
         RET
 
@@ -299,8 +341,9 @@ Sort_Drops:
 
 Push_Drops:
         LD      A, (Count)
-        LD      (Last_Drop + 1), A
         LD      B, 0
+Push_Some:                              ; from ball B to A - 1
+        LD      (Last_Drop + 1), A
         JR      Next_Drop
 Drop_Done:
         LD      L, B

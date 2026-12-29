@@ -12,7 +12,7 @@ every value exactly.
 """
 import math
 
-COUNT = 30
+COUNT = 24
 REACH = 16                              # balls closer than this interact
 BALL = """
 ....####....
@@ -36,7 +36,7 @@ MIDDLE = 128                            # when it is half way
 RIM, EDGE = 18, 160                     # line of the rim; of the floor's ends
 RIM_RADIUS, FLOOR_RADIUS = 70, 55       # inside the glass
 RIM_DIP, FLOOR_DIP = 7, 7               # how much the curves dip in front
-THICK, BASE = 4, 11                     # glass at the sides, and below
+THICK, BASE = 4, 2                      # glass at the sides, and below
 BELOW_RIM = 32                          # first row under the rim's front
 WATER_END = 168                         # first line below the balls
 HIDDEN = 16                             # lines above the screen
@@ -54,22 +54,23 @@ POUR_X = [79 + n * 7 % 3 for n in range(COUNT)]             # not too regular
 POUR_VX = [385 + n * 11 % 31 for n in range(COUNT)]         # 1/256 pixel
 POUR_Y, POUR_VY = HIDDEN - 12, 4 * 256
 POSES, TURN = 21, 3                     # how it can be tipped; degrees apart
-HOLD = 4                                # updates in each pose
+HOLD = 6                                # pictures in each pose
 DRIFT = 1.5                             # pixels to the left for each pose
 TIP_AT = POUR_GAP * COUNT + 50
 RIM_PARTS = 12                          # lines that make the tipped rim
-TIP_BY = POSES * HOLD - 3                # the last update shows no more of it
+TIP_BY = POSES * HOLD - 5               # the last picture shows no more of it
 RISE_AT = TIP_AT + TIP_BY
-RISE_WITH = 46                          # update of the tip when one follows
+RISE_WITH = 69                          # picture of the tip when one follows
 RISE_FROM, RISE_FRAMES = 184, 163       # lines below its place; TV frames
-RISE_SEEN = (3 * (TIP_BY - RISE_WITH) + 1) // 2     # updates done by then
+RISE_SEEN = TIP_BY - RISE_WITH          # updates done by then
 RISE_BY = (RISE_FRAMES + 1) // 2        # the first glass takes all of these
 END_AT = RISE_AT + RISE_BY
-# While it tips, updates are slower, so the balls fall faster. What pulls
-# them turns further than the glass, or else they hardly slide.
-TIP_GRAVITY, LEAD = 60, 2.0
+# While it tips, the balls are moved in every other picture only, and shown
+# half way in between. So they fall faster. What pulls them turns further
+# than the glass, or else they hardly slide.
+TIP_GRAVITY, LEAD = 107, 2.0
 PIVOT = MIDDLE, 95 + HIDDEN             # the glass turns about this place
-LEFT_FROM, LEFT_BY = 34, 104            # update when it also goes left; how
+LEFT_FROM, LEFT_BY = 57, 104            # update when it also goes left; how
                                         # far, so that its lip is at the pour
 
 STIFFNESS, NEAR, REST = 1.0, 12.0, 1.0
@@ -183,24 +184,15 @@ ACROSS, UP = zip(*map(_pose, range(POSES)))
 _PULL = [math.radians(min(90, n * TURN * LEAD)) for n in range(POSES)]
 PULL_ALONG = [_round(TIP_GRAVITY * math.sin(a)) for a in _PULL]
 PULL_DOWN = [_round(TIP_GRAVITY * math.cos(a)) for a in _PULL]
-# How far the glass has risen, by update while it tips; and how far below
-# its place the next one still is, by TV frame. That one slows down
-_ALL = POSES * HOLD
-LIFTED = [_round(205 * (n / _ALL) ** 2.1) for n in range(1, TIP_BY + 1)]
-
-# How far it has gone to the left as well, by update
+# How far the glass has risen, by picture while it tips; and how far below
+# its place the next one still is, which slows down
+LIFTED = [_round(205 * ((n / 1.5 + 1) / 84) ** 2.1) for n in range(TIP_BY)]
+# How far it has gone to the left as well
 LEFT_GONE = [_round(LEFT_BY * (max(0, n - LEFT_FROM)
                                / (TIP_BY - 1 - LEFT_FROM)) ** 1.7)
              for n in range(TIP_BY)]
-
-
-def _below(frame):
-    """Return how far below its place a glass is that comes up."""
-    return _round(RISE_FROM * (1 - frame / RISE_FRAMES) ** 1.6)
-
-
-BELOW = [_below(2 * n + 1) for n in range(RISE_BY)]
-BELOW_TIP = [_below(3 * n + 1) for n in range(TIP_BY - RISE_WITH)]
+BELOW = [_round(RISE_FROM * (1 - (2 * n + 1) / RISE_FRAMES) ** 1.6)
+         for n in range(RISE_BY)]
 
 
 def _outline():
@@ -216,7 +208,6 @@ def _outline():
     base = EDGE + BASE
     return [arc(wide, RIM_DIP + 2, RIM, RIM_PARTS, 0, 2),
             arc(low, FLOOR_DIP + 2, base, 6),
-            arc(low - THICK / 2, FLOOR_DIP + 1, EDGE, 6),
             [(MIDDLE - 0.5 - wide, RIM), (MIDDLE - 0.5 - low, base)],
             [(MIDDLE - 0.5 + wide, RIM), (MIDDLE - 0.5 + low, base)]]
 
@@ -307,7 +298,8 @@ class Liquid:
     """The whole tumbler."""
 
     def __init__(self):
-        self.drops = []
+        self.drops, self.before, self.halfway = [], [], False
+        self.pushes = [], [], []
         self.time = RISE_AT             # the first glass comes up alone
         self.most_push = self.most_density = 0  # the worst so far
 
@@ -361,12 +353,21 @@ class Liquid:
         self.time += 1
         if self.time > RISE_AT:         # out of sight, until used again
             return
-        self.sort()
-        px, py, density = self.forces()
+        tipping = self.time > TIP_AT
+        self.halfway = tipping and (self.time - TIP_AT) % 2 == 0
+        if not self.halfway:            # the first of two pictures only
+            self.sort()                 # works out the pushes
+            self.pushes = self.forces()
+            for p, density in zip(self.drops, self.pushes[2]):
+                p.level = LEVEL[density]
+            if tipping:
+                return
+        self.before = [(p.x >> 8, p.y >> 8) for p in self.drops]
+        px, py, _ = self.pushes
         # The balls are simulated as if the glass stood still and upright.
         # When it tips, what turns is the direction in which they fall.
         push, down, ceiling = 0, GRAVITY, 0
-        if self.time > TIP_AT:
+        if tipping:
             pose = (self.time - 1 - TIP_AT) // HOLD
             push, down = PULL_ALONG[pose], PULL_DOWN[pose]
             ceiling = BELOW_RIM + HIDDEN    # no ball falls out
@@ -375,7 +376,6 @@ class Liquid:
             push = shove
             ceiling = BELOW_RIM + HIDDEN
         for n, p in enumerate(self.drops):
-            p.level = LEVEL[density[n]]
             line = p.y >> 8
             p.vx, p.x = self.slide(p.vx, p.x, px[n], push,
                                    LEFT[line], RIGHT[line], TOP_SPEED)
@@ -402,14 +402,18 @@ class Liquid:
 def places(liquid):
     """Return where each ball is on the screen; line counts from HIDDEN."""
     done = liquid.time - 1              # the update that has been made
+    spots = [(p.x >> 8, p.y >> 8) for p in liquid.drops]
     if not TIP_AT <= done < RISE_AT:
-        return [(p.x >> 8, p.y >> 8) for p in liquid.drops]
+        return spots
+    if liquid.halfway:
+        spots = [(x + a >> 1, y + b >> 1)
+                 for (x, y), (a, b) in zip(spots, liquid.before)]
     tipped = done - TIP_AT
     n = tipped // HOLD
-    return [(times(p.x >> 8, COSINES[n]) - times(p.y >> 8, SINES[n])
-             + ACROSS[n] - LEFT_GONE[tipped],
-             times(p.x >> 8, SINES[n]) + times(p.y >> 8, COSINES[n])
-             - UP[n] - LIFTED[tipped]) for p in liquid.drops]
+    return [(times(x, COSINES[n]) - times(y, SINES[n]) + ACROSS[n]
+             - LEFT_GONE[tipped],
+             times(x, SINES[n]) + times(y, COSINES[n]) - UP[n]
+             - LIFTED[tipped]) for x, y in spots]
 
 
 def draw(liquid):
@@ -419,7 +423,7 @@ def draw(liquid):
         lines, end = [0] * 192, 192
         tipped = done - TIP_AT
         if tipped >= RISE_WITH:         # the next glass, further down
-            below = BELOW_TIP[tipped - RISE_WITH]
+            below = BELOW[tipped - RISE_WITH]
             lines, end = glass_lines(below), below & ~7
         for stroke in STROKES[tipped // HOLD]:
             for x, line in stroke_pixels(stroke, LIFTED[tipped]):
@@ -430,7 +434,8 @@ def draw(liquid):
     else:
         lines = glass_lines(BELOW[done - RISE_AT] if done >= RISE_AT else 0)
         end = 192
-    for x, y in places(liquid) if done < RISE_AT else []:         # where balls overlap, both show
+    # Where balls overlap, both show
+    for x, y in places(liquid) if done < RISE_AT else []:
         if y < 0:                       # out of the buffer
             continue
         assert -GUARD <= x < 256 - GUARD and y <= end + HIDDEN - SIZE
