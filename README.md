@@ -31,7 +31,7 @@ first error, warning or failed test.
 
 | Output | What it is |
 |---|---|
-| `builds/water-tank.tap` | The program. 108 s to load at normal tape speed |
+| `builds/water-tank.tap` | The program. 107 s to load at normal tape speed |
 | `builds/water-tank.gif`, `.png` | One round at its measured speed; a sheet of 16 |
 
 It needs these tools, at the paths set at the top of `build.ps1`:
@@ -74,9 +74,9 @@ It needs these tools, at the paths set at the top of `build.ps1`:
 
 An update sorts the balls by x, visits each close pair, moves the balls and draws
 them into a buffer. It then waits for the start of a TV frame and copies the used
-part of each column to the screen. Upright, the glass is a picture with reflections.
-Tipped, it is a plain outline of 26 lines, because the picture would take too much
-memory at 21 angles. The new glass is copied from further down the buffer each time.
+part of each column to the screen. The glass is the same plain outline of 26 lines all
+the way round. Upright, it is a ready-made picture; tipped, its lines are drawn anew
+in every update. The new glass is copied from further down the buffer each time.
 The copy takes up to 1.5 frames, so the TV's beam can pass it, and a moving glass may
 then show a slight tear.
 
@@ -88,7 +88,7 @@ An update must fit in its TV frames of 69,888 T-states (T): 2 for 25 a second, 3
 | Phase | Frames a second | Mean | Slowest | Limit |
 |---|---|---|---|---|
 | New glass comes up | 25 | 0.67 frames | 1.46 | 2 |
-| Pour and settle | 25 | 1.30 | 1.95 | 2 |
+| Pour and settle | 25 | 1.28 | 1.92 | 2 |
 | Tip and rise | 16.7 | 2.54 | 2.98 | 3 |
 
 **One update in each round is slower on purpose.** The first tipped picture replaces
@@ -100,11 +100,11 @@ picture has 4 frames, 0.08 s. No other picture is late.
 | Push the balls apart | 14,887 | 34,517 |
 | Move the balls | 15,819 | 24,123 |
 | Draw the balls | 14,786 | 22,652 |
-| Draw the glass | 12,692 | 33,814 |
+| Draw the glass | 11,494 | 33,814 |
 | Copy to the screen, clear the buffer | 29,129 | 57,105 |
 | Pour, sort, settings, sines | 3,010 | 4,635 |
 | Interrupt, main loop | 594 | 738 |
-| **Whole update** | **90,916** | **177,586** |
+| **Whole update** | **89,719** | **177,586** |
 
 To measure the parts again after a build, use Python 3.12. The numbers at the end are
 the first update, and how many: 0 70 is the new glass, 70 170 the pour, 240 84 the tip.
@@ -165,16 +165,15 @@ arithmetic as the Z80.
 |---|---|---|---|---|
 | None: the scene | 44 | 16 | never | 0 |
 | 60 | 67 | 23 | 1 update | 18 of 3,000 |
-| 120 | 70 | 24 | 1 update | 158 |
-| 250 | 82 | 27 | 3 updates | 673 |
+| 120 | 70 | 24 | 1 update | 50 |
+| 250 | 82 | 27 | 3 updates | 536 |
 
 The emulator is SkoolKit's simulator, which counts T-states and models contended
 memory.
 
 ## Known limits
 
-- While the glass tips, it runs at 16.7 frames a second, not 25, and it has no
-  reflections.
+- While the glass tips, it runs at 16.7 frames a second, not 25.
 - Every round is exactly the same, as nothing in it is random.
 - The balls overlap in the low corner of the tipped glass.
 - When shaken much harder than the scene does, some pictures are late.
@@ -199,6 +198,9 @@ memory.
 - **Endless loop:** the glass no longer slides. It tips and rises off the screen with
   the balls, and a new one comes up to be filled. The tape takes 108 s.
   `baseline/loop_before_after.gif` shows both.
+- **One glass:** the upright glass is now the same outline as the tipped one. It had
+  thicker sides and reflections, which vanished when it tipped.
+  `baseline/outline_before_after.gif` shows both.
 
 ## Files
 

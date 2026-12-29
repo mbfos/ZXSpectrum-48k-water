@@ -146,51 +146,6 @@ def _limits():
 LEFT, RIGHT, FLOOR = _limits()          # by line, by line, by place across
 
 
-def glass():
-    """Return the pixels of the tumbler, as (x, line), half way along."""
-    pixels = set()
-
-    def arc(across, dip, line, lower=True, first=0.0, last=1.0):
-        """Draw the front or back of an oval, or part of it."""
-        for i in range(int(first * 720), int(last * 720) + 1):
-            turn = math.pi * i / 720
-            pixels.add((round(MIDDLE - 0.5 - (across - 0.5) * math.cos(turn)),
-                        round(line + (dip if lower else -dip)
-                              * math.sin(turn))))
-
-    def side(sign, out, first, last):
-        """Draw a line down one side, that far outside the inner face."""
-        for line in range(first, last + 1):
-            pixels.add((round(MIDDLE - 0.5
-                              + sign * (radius(line) + out - 0.5)), line))
-
-    for lower in (False, True):         # the rim: outer and inner edge
-        arc(RIM_RADIUS + THICK, RIM_DIP + 2, RIM, lower)
-        arc(RIM_RADIUS, RIM_DIP, RIM, lower)
-    for sign in (-1, 1):
-        side(sign, THICK, RIM, EDGE + BASE)
-        side(sign, 0, RIM, EDGE)
-    for line in (0, 1):                 # the floor, and under the base
-        arc(FLOOR_RADIUS, FLOOR_DIP, EDGE + line)
-        arc(FLOOR_RADIUS + THICK, FLOOR_DIP + 2, EDGE + BASE + line)
-    inside = FLOOR_RADIUS - 3           # light caught in the base,
-    arc(inside, FLOOR_DIP, EDGE + 5, first=0.10, last=0.38)
-    arc(inside, FLOOR_DIP, EDGE + 6, first=0.14, last=0.30)
-    arc(inside, FLOOR_DIP, EDGE + 5, first=0.72, last=0.86)
-    for out in (1.5, 2.5):              # in the sides,
-        side(-1, out, RIM + 14, RIM + 70)
-        side(1, out, EDGE - 56, EDGE - 14)
-    for out in (-9, -10, -11):          # and long reflections in front
-        side(-1, out, RIM + 24, RIM + 66)
-    side(-1, -10, RIM + 72, RIM + 80)
-    side(-1, -14, RIM + 24, RIM + 58)
-    side(1, -9, RIM + 24, RIM + 50)
-    return pixels
-
-
-GLASS = glass()
-
-
 def _round(value):
     """Round to the nearest whole number."""
     return math.floor(value + 0.5)
@@ -230,7 +185,7 @@ BELOW = [2 * _round(RISE_FROM / 4 * (1 + math.cos(math.pi * n / RISE_BY)))
 
 
 def _outline():
-    """Return the plain tumbler that tips, as lists of joined places."""
+    """Return the tumbler, a plain outline, as lists of joined places."""
     def arc(across, dip, line, parts, first=0.0, last=1.0):
         """Return places along the front of an oval; or all round it."""
         turns = [math.pi * (first + (last - first) * i / parts)
@@ -297,6 +252,12 @@ def stroke_pixels(stroke, lifted):
             x += side
             line -= more
     return out
+
+
+# The upright glass is the first pose, so nothing changes when it tips
+GLASS = {(x, line - HIDDEN) for stroke in STROKES[0]
+         for x, line in stroke_pixels(stroke, 0)}
+assert LIFTED[0] == 0
 
 
 def glass_lines(below=0):
