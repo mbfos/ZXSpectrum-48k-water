@@ -298,3 +298,5 @@ memory.
 
 - Simon Clavet, Philippe Beaudoin and Pierre Poulin, *Particle-based Viscoelastic
   Fluid Simulation*, 2005: the method behind the movement
+- [mbfos](https://github.com/mbfos): the goals, the choices and the judging by eye
+- Claude, Anthropic's AI model: the code, the tests and this page
